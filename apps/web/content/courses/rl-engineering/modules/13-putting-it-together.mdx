@@ -1,0 +1,169 @@
+---
+title: "Putting It Together: When to Use RL, and How to Ship It"
+summary: "The whole course on one map, a guide for deciding whether a problem should use RL at all, what to do when you can only learn from logs, how to put a learned policy in front of real users safely, a project checklist, a reading list and a quiz across all thirteen modules."
+module: 13
+time: 14
+level: "Intermediate"
+status: "published"
+updatedAt: "2026-12-26"
+---
+
+<ChapterHeader number="13" title="Putting It Together: When to Use RL, and How to Ship It" time="14" />
+
+<LearningObjectives>
+- Trace any RL method back to the problem it was invented to solve, using the course map
+- Decide whether a problem needs supervised learning, a bandit, full RL, offline RL or none of these
+- Explain the main risk of learning from logged data, and what offline RL methods do about it
+- Plan a safe rollout for a learned policy, from shadow mode to full control
+- Test your understanding across the whole course
+</LearningObjectives>
+
+<Callout type="info">
+**Where you are.** This is the last module, and it assumes the earlier twelve. It adds no new algorithm. It is about judgement: when to use what you have learned, and how to get it out of a notebook and into a system people rely on.
+</Callout>
+
+Moss now drives the night shift by itself. It took four months. About two weeks of that was training. The rest was the environment, the reward, the evaluation, and convincing the operations team it was safe. That ratio is normal, and it is the main thing this module is about.
+
+## The whole course on one map
+
+Every method in the course was invented because the one before it hit a wall. If you remember the walls, you can rebuild the methods.
+
+<Diagram title="Each method, and the wall it gets past" caption="Read top to bottom: the problem on the left, the idea that solves it on the right">
+{`
+  problem                                          idea                               module
+  ─────────────────────────────────────────────    ────────────────────────────────   ──────
+  which choice is best, when I can only try?       explore vs exploit: ε-greedy, UCB   02
+  rewards arrive later than the choices            discounted return, γ                03
+  what is the best behaviour, given the rules?     Bellman equation, value iteration   04
+  I do not know the rules                          Q-learning (TD, bootstrapping)      05
+  too many states for a table                      DQN: network + replay + target      06
+  continuous actions, or random behaviour          policy gradients, baselines         07
+  policy gradients are noisy and wasteful          actor-critic, GAE, PPO's clip       08
+  the agent games my reward                        outcome rewards, potential shaping  09
+  my environment is buggy or unrealistic           Gymnasium contract, checks, sim     10
+  I cannot tell if it is working                   diagnostics, curves, many seeds     11
+  the "environment" is people's preferences        RLHF, KL leash, DPO, GRPO           12
+`}
+</Diagram>
+
+## Should this problem use RL at all?
+
+RL can learn behaviour nothing else can, and it is expensive. It needs a reward, many trials, careful evaluation, and patience. Many problems that look like RL are better served by something simpler. Answer the five questions for a problem you have in mind.
+
+<RlFitGuide />
+
+Some examples to try in the guide:
+
+- **Routing support tickets to the right team.** You have labelled examples and one decision per ticket. Supervised learning.
+- **Choosing which of four onboarding emails to send.** Each send is scored by whether the person signs up, and it does not change the next person's situation. A bandit.
+- **A robot learning to stack boxes.** Sequential, scorable and, with a simulator, safe to practise. RL in simulation, the home ground.
+- **Changing how a hospital schedules follow-up appointments.** Sequential and scorable, but you cannot experiment on patients, and you have years of logs. Offline RL, carefully, with people in the loop.
+
+## Learning from logs: offline RL
+
+Sometimes all you have is a record of past decisions and what followed. A warehouse has years of human dispatchers' choices. A clinic has years of treatment records. Can an agent learn a better policy from the log alone, without trying anything?
+
+That is <KeyTerm definition="Learning a policy from a fixed dataset of past experience, with no further interaction with the environment during training.">offline RL</KeyTerm>, and its central danger follows directly from Module 6. Q-learning's target takes a max over actions. In a log, some actions were almost never taken. Their Q-values are pure guesses, and the max picks whichever guess is luckiest. Online, the agent would try that action and find out. Offline, it never can, so it confidently learns a policy built on actions it has never seen work. This is called <KeyTerm definition="The mismatch between the actions in the logged data and the actions a new policy would take. Value estimates for rarely logged actions are unreliable, and offline methods must avoid relying on them.">distribution shift</KeyTerm>.
+
+Offline methods counter it by staying close to the data. Some penalise Q-values for actions the log rarely contains, such as conservative Q-learning; others constrain the new policy to look like the logged one. Levine et al. (2020) give a readable overview. In practice, a good first step is plain imitation of the best logged behaviour, followed by small, measured improvements.
+
+## Shipping a learned policy
+
+A policy that scores well in evaluation has earned a trial, not trust. The rollout path is much like any risky change in production, with a few RL-specific steps.
+
+<Steps>
+<Step number="1" title="Shadow mode">
+The policy sees real inputs and proposes actions, but a human or the existing system still acts. Log what the policy would have done and compare. Disagreements are your best test cases.
+</Step>
+<Step number="2" title="Hard limits outside the policy">
+Put safety rules in code the policy cannot learn around: action masks that remove forbidden moves, speed limits, a geofence around the oil. A learned policy should never be the only thing between the system and a dangerous action.
+</Step>
+<Step number="3" title="A small, watched trial">
+Give the policy control of a small share of cases, one aisle or one per cent of traffic, with someone watching and a clear way to switch it off.
+</Step>
+<Step number="4" title="Monitor for drift">
+The world changes: new shelving, new customers, new kinds of messages. Watch the same diagnostics as in training, plus the business outcome the reward stood for. A policy can keep earning its reward while the real goal slips.
+</Step>
+<Step number="5" title="Decide how it keeps learning">
+Most production policies are frozen and retrained in batches, rather than learning live. Live learning brings back every risk of exploration, now on real users. If it learns live, the exploration limits and fallbacks must be explicit.
+</Step>
+</Steps>
+
+These are the same shadow, gate and fallback ideas used for LLM agents in production. If you have taken [Agentic AI Harness Patterns](/courses/agentic-harness-patterns), the [Shadow Evaluation Harness](/courses/agentic-harness-patterns/08-the-shadow-evaluation-harness) and [Fallback Ladder](/courses/agentic-harness-patterns/10-the-fallback-ladder) patterns apply directly.
+
+## A project checklist
+
+Before any RL project, the team should be able to answer every one of these:
+
+| Area | Question | Module |
+|---|---|---|
+| Fit | Do choices change future situations? If not, would a bandit do? | 2, 13 |
+| Reward | Does it reward outcomes? Can the agent reach the measurement? Are there loops? | 9 |
+| Horizon | How far ahead must the agent plan, and does γ match? | 3 |
+| Environment | Does it pass the checker? Does a scripted policy beat random? Are terminated and truncated separate? | 10 |
+| Observation | Does it hold what matters for the future? Is it on a sensible scale? | 4, 10 |
+| Algorithm | Discrete or continuous actions? Is old data reusable? Start with a tested library | 6, 7, 8 |
+| Evaluation | Five or more seeds, exploration off, held-out seeds, recorded episodes? | 11 |
+| Deployment | Shadow mode, hard limits, a small trial, drift monitoring? | 13 |
+
+## Reading list
+
+Every source cited in the course, grouped by where you would go next.
+
+**The textbook.** Sutton, R. S. and Barto, A. G. (2018). *Reinforcement Learning: An Introduction*, 2nd edition. MIT Press. Free online from the authors. Bandits, MDPs, TD learning, cliff walking and the deadly triad are all covered in depth.
+
+**Foundations.**
+- Williams, R. J. (1992). Simple statistical gradient-following algorithms for connectionist reinforcement learning. *Machine Learning*. (REINFORCE)
+- Watkins, C. J. C. H. and Dayan, P. (1992). Q-learning. *Machine Learning*.
+- Ng, A. Y., Harada, D. and Russell, S. (1999). Policy invariance under reward transformations. *ICML*. (Potential-based shaping)
+- Auer, P., Cesa-Bianchi, N. and Fischer, P. (2002). Finite-time analysis of the multiarmed bandit problem. *Machine Learning*. (UCB)
+
+**Deep RL.**
+- Mnih, V. et al. (2015). Human-level control through deep reinforcement learning. *Nature*. (DQN)
+- van Hasselt, H., Guez, A. and Silver, D. (2016). Deep reinforcement learning with double Q-learning. *AAAI*.
+- Silver, D. et al. (2016). Mastering the game of Go with deep neural networks and tree search. *Nature*.
+- Schulman, J. et al. (2015). Trust region policy optimization; and High-dimensional continuous control using generalized advantage estimation. (TRPO and GAE)
+- Schulman, J. et al. (2017). Proximal policy optimization algorithms. arXiv. (PPO)
+
+**Engineering and evaluation.**
+- Henderson, P. et al. (2018). Deep reinforcement learning that matters. *AAAI*.
+- Pardo, F. et al. (2018). Time limits in reinforcement learning. *ICML*.
+- Tobin, J. et al. (2017). Domain randomization for transferring deep neural networks from simulation to the real world. *IROS*.
+- OpenAI et al. (2019). Solving Rubik's Cube with a robot hand. arXiv.
+- Levine, S. et al. (2020). Offline reinforcement learning: tutorial, review, and perspectives on open problems. arXiv.
+- Andrychowicz, M. et al. (2021). What matters in on-policy reinforcement learning? A large-scale empirical study. *ICLR*.
+- Agarwal, R. et al. (2021). Deep reinforcement learning at the edge of the statistical precipice. *NeurIPS*.
+- Huang, S. et al. (2022). The 37 implementation details of proximal policy optimization. *ICLR Blog Track*.
+
+**Reward hacking.**
+- Clark, J. and Amodei, D. (2016). Faulty reward functions in the wild. OpenAI blog.
+- Krakovna, V. et al. (2020). Specification gaming: the flip side of AI ingenuity. DeepMind blog, with a linked list of examples.
+- Gao, L., Schulman, J. and Hilton, J. (2022). Scaling laws for reward model overoptimization. arXiv.
+
+**RL for language models.**
+- Ouyang, L. et al. (2022). Training language models to follow instructions with human feedback. *NeurIPS*. (InstructGPT)
+- Rafailov, R. et al. (2023). Direct preference optimization: your language model is secretly a reward model. *NeurIPS*.
+- Shao, Z. et al. (2024). DeepSeekMath: pushing the limits of mathematical reasoning in open language models. arXiv. (GRPO)
+- DeepSeek-AI (2025). DeepSeek-R1: incentivizing reasoning capability in LLMs via reinforcement learning. arXiv.
+
+**Tools.** Gymnasium (the environment API), Stable-Baselines3 and the RL Baselines3 Zoo (tested algorithms and tuned settings), CleanRL (single-file implementations that are easy to read), and Hugging Face TRL (PPO, DPO and GRPO for language models).
+
+## Check yourself
+
+Ten questions, one or two from each part of the course. Each answer comes with the reason.
+
+<RlQuiz />
+
+<ChapterSummary>
+- Every method in the course exists to get past a specific wall. Remember the walls and you can rebuild the methods.
+- Use RL when choices change future situations, outcomes can be scored, and there is a safe place to practise. Otherwise supervised learning, a bandit, imitation or offline methods are usually the better fit.
+- Offline RL learns from logs but must stay close to the data, because values for rarely logged actions are unreliable guesses.
+- Ship a learned policy the way you would ship any risky change: shadow mode, hard limits outside the policy, a small watched trial and drift monitoring.
+- Most of an RL project is the environment, the reward and the evaluation. Budget time for them.
+</ChapterSummary>
+
+<Checkpoint>
+1. Pick a problem from your own work. Run it through the fit guide, and write one paragraph defending the answer to a sceptical colleague.
+2. Explain to a non-specialist why an agent trained only on logs might confidently choose an action that has rarely or never been tried, and why that is dangerous.
+3. Your warehouse policy passed every evaluation. List the rollout steps you would take before it controls the whole night shift, and the one metric you would watch most closely.
+</Checkpoint>

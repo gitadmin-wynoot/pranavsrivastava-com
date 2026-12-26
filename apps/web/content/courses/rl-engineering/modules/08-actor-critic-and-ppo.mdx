@@ -1,0 +1,258 @@
+---
+title: "Actor-Critic and PPO"
+summary: "Combine the two families: a critic that learns values and an actor that learns behaviour. This module builds advantage estimates with GAE, explains why on-policy data can only be reused carefully, and takes apart PPO's clipped objective, the default algorithm in most of deep RL and in RLHF."
+module: 8
+time: 16
+level: "Intermediate"
+status: "published"
+updatedAt: "2026-12-26"
+---
+
+<ChapterHeader number="8" title="Actor-Critic and PPO" time="16" />
+
+<LearningObjectives>
+- Describe the actor and the critic, and what each one learns from the other
+- Compute advantage estimates with the TD error and with GAE, and explain what λ trades off
+- Explain why a policy update that goes too far can wreck training, and how PPO's clip prevents it
+- Read the PPO clipped objective and say, for any sample, whether its gradient flows
+- Train PPO on CartPole with Stable-Baselines3 and name its main settings
+</LearningObjectives>
+
+<Callout type="info">
+**Where you are.** [Module 7](/courses/rl-engineering/07-policy-gradients) ended with REINFORCE learning CartPole noisily, and with a promise: a learned state value V(s) makes the best baseline. This module adds that learned value. It also reuses the "evaluate, then improve" pattern from policy iteration in [Module 4](/courses/rl-engineering/04-planning-with-a-map).
+</Callout>
+
+REINFORCE waits until the end of an episode, then judges every action by the whole return that followed. That is like a coach who watches a full football match and then says "good game" or "bad game" to every pass. Fair on average, but not much help for a particular pass.
+
+A better coach comments on each pass as it happens, against what they would normally expect from that position. That coach is the critic.
+
+## Two networks, two jobs
+
+An <KeyTerm definition="A method with two learned parts: an actor (the policy) that chooses actions, and a critic (a value function) that judges how good the outcomes were compared with what was expected.">actor-critic</KeyTerm> method trains two things at once:
+
+- The **actor** is the policy, π(a given s). It decides what to do. It is updated with the policy gradient from Module 7.
+- The **critic** is a value function, V(s). It predicts the return from each state. It is updated like the value methods in Modules 5 and 6, by regression towards a target.
+
+The critic exists to serve the actor. Its job is to produce good advantage estimates, so the actor knows which actions were better or worse than usual.
+
+<Diagram title="Actor-critic" caption="The critic turns raw rewards into advantages. The actor learns from advantages, not raw returns.">
+{`
+          state s                     reward r, next state s′
+      ┌────────────┐                ┌───────────────────────┐
+      │            ▼                │                       │
+      │       ┌─────────┐  action   │   ┌───────────────┐   │
+      │       │  Actor  │──────────────►│  Environment  │───┘
+      │       │  π(a|s) │               └───────────────┘
+      │       └─────────┘                       │
+      │            ▲  advantage A               │
+      │       ┌─────────┐                       │
+      └──────►│ Critic  │◄──────────────────────┘
+              │  V(s)   │   A ≈ r + γ·V(s′) − V(s)
+              └─────────┘
+`}
+</Diagram>
+
+## Estimating the advantage
+
+The simplest advantage estimate uses one step and the critic:
+
+```
+A_t ≈ r_t + γ · V(s_(t+1)) − V(s_t)
+```
+
+That is the TD error from Module 5, now with V instead of Q. "I expected V(s) from here. I got r, and landed somewhere worth V(s′). The difference is how much better this action was than expected." It is available at every step, without waiting for the episode to end, and its noise is low because it uses only one real reward.
+
+But it leans on the critic. If V is wrong, which it is early in training, the advantage is wrong too. That is bias. REINFORCE's full return has no bias but lots of noise. There is a dial between them.
+
+<KeyTerm definition="Generalised Advantage Estimation (Schulman et al., 2015): a weighted sum of one-step TD errors over future steps, with weights fading by γλ. λ = 0 gives the one-step TD advantage; λ = 1 gives the full return minus V.">GAE</KeyTerm> (generalised advantage estimation) adds up the one-step surprises over the following steps, each fading by a factor λ (lambda):
+
+- λ = 0: use only the one-step TD error. Low noise, but relies on the critic.
+- λ = 1: use the full return minus V(s). The critic only acts as a baseline. Unbiased, but noisy.
+- λ = 0.95, the usual default: mostly the near future, a little of the far future.
+
+<CodeFile filename="gae.py">
+
+```python
+def gae(rewards, values, last_value, dones, gamma=0.99, lam=0.95):
+    """Generalised advantage estimates for one rollout.
+
+    rewards[t], values[t] = V(s_t), dones[t] = 1.0 if the episode really ended at t.
+    last_value = V of the state after the final step (used for bootstrapping).
+    """
+    advantages = [0.0] * len(rewards)
+    running = 0.0
+    for t in reversed(range(len(rewards))):
+        next_value = last_value if t == len(rewards) - 1 else values[t + 1]
+        not_done = 1.0 - dones[t]
+        td_error = rewards[t] + gamma * next_value * not_done - values[t]  # one-step surprise
+        running = td_error + gamma * lam * not_done * running  # add up surprises, fading by gamma * lambda
+        advantages[t] = running
+    returns = [a + v for a, v in zip(advantages, values)]  # targets for the critic
+    return advantages, returns
+
+
+# A short rollout: the critic expected about 5 from each state, but the last step paid +10.
+rewards = [-1, -1, -1, 10]
+values = [5.0, 5.5, 6.0, 7.0]
+dones = [0.0, 0.0, 0.0, 1.0]
+
+for lam in [0.0, 0.95, 1.0]:
+    adv, _ = gae(rewards, values, last_value=0.0, dones=dones, lam=lam)
+    print(f"lambda={lam:<4}  advantages {[round(a, 2) for a in adv]}")
+```
+
+</CodeFile>
+
+Run it and compare. With λ = 0, the first three steps get negative advantages: each looks like a step that cost -1 and landed somewhere only slightly better. The +10 at the end has not reached them. With λ = 0.95, the good news from the last step flows back, and all four steps get positive advantages. That is credit assignment again, with λ setting how far back the credit travels in one pass.
+
+## The problem with on-policy data
+
+Policy gradients need data from the current policy. Collecting it is the expensive part: thousands of steps in the environment. Then you do one gradient step and throw it all away. That is wasteful. It would be much better to take several gradient steps on each batch.
+
+But after the first step, the policy has changed, and the data now describes a slightly different policy. One more step and it is more different. If a step goes too far, the new policy can be much worse than the old one, and the next batch, collected by that worse policy, may never show the agent what it lost. In supervised learning, a bad step is undone by the next. In RL, a bad step changes what data you get, so it can be self-reinforcing. Training curves that rise and then collapse, as in the curve doctor in Module 11, are often this.
+
+The fix is to limit how far each update can move the policy. TRPO (Schulman et al., 2015) did this with a hard constraint and some heavy maths. PPO does it with a clip.
+
+## PPO's clip
+
+<KeyTerm definition="Proximal Policy Optimisation (Schulman et al., 2017): an actor-critic method that reuses each batch for several epochs, but clips the objective so the policy cannot move far from the one that collected the data.">PPO</KeyTerm> measures how much the policy has changed for each sample with a ratio:
+
+```
+ratio = π_new(a | s) / π_old(a | s)
+```
+
+A ratio of 1.3 means the new policy makes that action 30% more likely than the policy that collected the data did. The plain policy gradient objective for a sample is `ratio × A`. PPO uses:
+
+```
+objective = min( ratio × A,  clip(ratio, 1 − ε, 1 + ε) × A )
+```
+
+with ε (a different ε from exploration) usually 0.2. Drag the ratio and switch the sign of the advantage below. The solid line is what PPO maximises, the dashed line is the unclipped version, and the red dot is the current sample.
+
+<PpoClipExplorer />
+
+Four cases, and the logic behind each:
+
+| Advantage | Ratio | What PPO does | Why |
+|---|---|---|---|
+| Positive (good action) | Below 1 + ε | Keeps pushing it up | Still within the trusted range |
+| Positive (good action) | Above 1 + ε | Flat: no gradient | Already made much more likely; enough for this batch |
+| Negative (bad action) | Above 1 − ε | Keeps pushing it down | Still within the trusted range |
+| Negative (bad action) | Below 1 − ε | Flat: no gradient | Already made much less likely; enough for this batch |
+
+There is a subtle asymmetry. If a bad action has been made more likely, ratio above 1 with negative advantage, there is no clip: the full penalty applies. The `min` takes the more pessimistic of the two terms. PPO limits how much it can gain from a change, never how much it is penalised for a harmful one.
+
+Here is the loss in PyTorch with three samples, one in each interesting region:
+
+<CodeFile filename="ppo_loss.py">
+
+```python
+import torch
+
+
+def ppo_policy_loss(new_log_probs, old_log_probs, advantages, clip=0.2):
+    ratio = torch.exp(new_log_probs - old_log_probs)  # pi_new(a|s) / pi_old(a|s)
+    unclipped = ratio * advantages
+    clipped = torch.clamp(ratio, 1 - clip, 1 + clip) * advantages
+    return -torch.min(unclipped, clipped).mean()  # minus: optimisers minimise
+
+
+old = torch.log(torch.tensor([0.50, 0.50, 0.20]))
+new = torch.log(torch.tensor([0.70, 0.55, 0.10])).requires_grad_()
+adv = torch.tensor([1.0, 1.0, -1.0])
+
+loss = ppo_policy_loss(new, old, adv)
+loss.backward()
+print("ratios:", torch.exp(new - old).detach().numpy().round(2))
+print("gradient per sample:", new.grad.numpy().round(3))
+```
+
+</CodeFile>
+
+The first sample (good action, ratio 1.4) and the third (bad action, ratio 0.5) are outside the band, so their gradients are exactly zero. Only the second sample still teaches the policy anything.
+
+## The whole PPO loop
+
+<Steps>
+<Step number="1" title="Collect a rollout">
+Run the current policy in several copies of the environment at once, for a fixed number of steps each. Store states, actions, rewards, log-probabilities and the critic's values.
+</Step>
+<Step number="2" title="Compute advantages">
+Use GAE with the critic's values. Normalise advantages within the batch to keep their scale steady.
+</Step>
+<Step number="3" title="Update for several epochs">
+Shuffle the rollout into minibatches. For each, take a gradient step on: the clipped policy objective, plus a value loss that trains the critic towards the returns, plus a small entropy bonus that keeps the policy from becoming certain too early.
+</Step>
+<Step number="4" title="Throw the rollout away and repeat">
+The data is now stale. Collect a fresh rollout with the updated policy.
+</Step>
+</Steps>
+
+PPO became the default because it is simple, works reasonably well across many problems without much tuning, and handles both discrete and continuous actions. It is also the algorithm the InstructGPT paper used for RLHF (Module 12). "Works without much tuning" has limits, though: Huang et al. (2022) catalogued 37 implementation details that affect PPO's results, from advantage normalisation to how the value loss is clipped. That is a strong argument for using a well-tested library rather than writing your own.
+
+## PPO in ten lines, with Stable-Baselines3
+
+<CodeFile filename="terminal">
+
+```bash
+pip install "gymnasium>=1.0" stable-baselines3
+```
+
+</CodeFile>
+
+<CodeFile filename="ppo_cartpole.py">
+
+```python
+import gymnasium as gym
+from stable_baselines3 import PPO
+from stable_baselines3.common.env_util import make_vec_env
+from stable_baselines3.common.evaluation import evaluate_policy
+from stable_baselines3.common.monitor import Monitor
+
+env = make_vec_env("CartPole-v1", n_envs=4, seed=0)  # four copies of the game, run side by side
+model = PPO(
+    "MlpPolicy",
+    env,
+    n_steps=256,       # steps per environment per rollout
+    batch_size=64,     # minibatch size for each gradient step
+    n_epochs=10,       # passes over each rollout
+    gamma=0.99,
+    gae_lambda=0.95,
+    clip_range=0.2,
+    ent_coef=0.0,
+    learning_rate=3e-4,
+    seed=0,
+    verbose=0,
+)
+model.learn(total_timesteps=50_000)
+
+mean, std = evaluate_policy(model, Monitor(gym.make("CartPole-v1")), n_eval_episodes=20, deterministic=True)
+print(f"PPO after 50k steps: {mean:.1f} ± {std:.1f} (500 is the maximum)")
+```
+
+</CodeFile>
+
+On our laptop this took about ten seconds and reached the maximum score of 500 in every evaluation episode. Compare that with DQN's wobbles in Module 6 and REINFORCE's spread in Module 7. On a task this small the comparison is not a fair benchmark, but the general picture holds: PPO is a sensible first choice.
+
+| Setting | What it controls | Typical starting value |
+|---|---|---|
+| `n_steps` × `n_envs` | Rollout size: how much data per update | 1,024 to 8,192 steps in total |
+| `n_epochs` | How many times each rollout is reused | 4 to 10 |
+| `clip_range` | The ε in the clip | 0.2 |
+| `gae_lambda` | The λ in GAE | 0.95 |
+| `ent_coef` | Strength of the entropy bonus | 0 to 0.01 |
+| `learning_rate` | Step size for both networks | 3e-4 |
+
+<ChapterSummary>
+- Actor-critic methods learn a policy (the actor) and a value function (the critic). The critic's job is to turn rewards into advantages.
+- The one-step TD error is a low-noise but biased advantage. The full return is unbiased but noisy. GAE blends them with λ, usually 0.95.
+- Reusing on-policy data for several updates is efficient, but an update that moves the policy too far can collapse training, because a worse policy collects worse data.
+- PPO's clipped objective stops each sample from pushing once its probability ratio leaves the band 1 ± ε. It never limits the penalty for making a bad action more likely.
+- PPO is the default starting point for most deep RL, and for RLHF. Use a tested implementation.
+</ChapterSummary>
+
+<Checkpoint>
+1. With λ = 0, the early steps of the example rollout got negative advantages even though the episode ended with +10. Explain why, and what raising λ changes.
+2. A sample has advantage +2 and ratio 1.35, with ε = 0.2. Does its gradient flow? What if the advantage were -2?
+3. Why can a too-large policy update in RL be much harder to recover from than a too-large step in supervised learning?
+</Checkpoint>

@@ -1,0 +1,176 @@
+---
+title: "Debugging and Evaluating RL"
+summary: "RL fails quietly: no crash, just a flat line or an agent that learned the wrong thing. This module gives a debugging ladder, the metrics worth logging and what each one tells you, a guide to reading learning curves, and a method for comparing runs across seeds without fooling yourself."
+module: 11
+time: 16
+level: "Intermediate"
+status: "published"
+updatedAt: "2026-12-26"
+---
+
+<ChapterHeader number="11" title="Debugging and Evaluating RL" time="16" />
+
+<LearningObjectives>
+- Follow a debugging ladder that separates environment bugs from algorithm problems
+- Name the PPO diagnostics worth logging, and what a bad value of each one suggests
+- Read the shape of a learning curve and pick the first thing to check
+- Explain why one seed proves nothing, and compare two settings across seeds with an interval
+- Separate training metrics from evaluation, and keep evaluations honest
+</LearningObjectives>
+
+<Callout type="info">
+**Where you are.** [Module 10](/courses/rl-engineering/10-building-environments) built and checked an environment. This module is about what to do when training on it does not go to plan. It draws on almost every earlier module: the deadly triad from [Module 6](/courses/rl-engineering/06-when-the-table-breaks), PPO's clip from [Module 8](/courses/rl-engineering/08-actor-critic-and-ppo), and reward hacking from [Module 9](/courses/rl-engineering/09-reward-design).
+</Callout>
+
+A supervised model that is broken usually tells you. The loss does not go down, or accuracy on the test set is poor. RL is quieter. The code runs, the GPU is busy, the loss numbers move. A day later the curve is flat, or the reward is high and the robot is doing something absurd, or a colleague runs the same code and gets a different answer.
+
+The team's PPO run on the full warehouse has done all three this week. This module is the method they should have used from the start.
+
+## Why RL is harder to debug
+
+Three reasons, each from an earlier module:
+
+- **There are no labels.** In supervised learning you can check a prediction against the right answer. In RL, nobody knows the right action, so there is no ground truth to compare against.
+- **The data depends on the model.** A bad policy collects bad data, which trains a worse policy (Module 8). Errors feed themselves.
+- **Results vary a lot by seed.** The same code with a different random seed can give very different curves. Henderson et al. (2018) showed that published deep RL comparisons could be reversed simply by changing the set of seeds.
+
+## The debugging ladder
+
+When an agent will not learn, the most common mistake is to start tuning hyperparameters. Work up this ladder instead, and only climb a rung when the one below is solid.
+
+<Steps>
+<Step number="1" title="Check the environment alone">
+Run the API checker, a random policy and a scripted good policy (Module 10). If the scripted policy does not clearly beat random, the bug is in the environment or the reward, and no algorithm will fix it.
+</Step>
+<Step number="2" title="Check the algorithm on a known problem">
+Train your exact training code on CartPole or another solved environment. If it cannot solve CartPole, the bug is in your training code, not your task.
+</Step>
+<Step number="3" title="Shrink your problem">
+Make your environment trivially easy: the goal one step away, no noise, short episodes. The agent should solve it almost at once. If not, look at how observations, actions and rewards flow between the environment and the learner.
+</Step>
+<Step number="4" title="Grow it back one change at a time">
+Add difficulty back step by step: distance, noise, length. When learning breaks, you know which change broke it.
+</Step>
+<Step number="5" title="Only then, tune">
+Now hyperparameters are worth touching, and the next sections tell you which ones.
+</Step>
+</Steps>
+
+## What to log
+
+Episode return is the headline number, but it is late and vague: by the time it drops, the cause happened earlier. Log the diagnostics that move first. Stable-Baselines3's PPO reports these under the names shown.
+
+| Metric | Stable-Baselines3 name | Healthy | Warning sign |
+|---|---|---|---|
+| Episode return | `rollout/ep_rew_mean` | Trending up, noisily | Flat from the start, or a sharp fall |
+| Episode length | `rollout/ep_len_mean` | Moves in the direction the task implies | Stuck at the time limit (never finishing) or at 1 (failing at once) |
+| Policy entropy | `train/entropy_loss` (negative entropy) | Falls slowly over training | Collapses in the first few per cent: the policy stopped exploring |
+| Approximate KL | `train/approx_kl` | Small and steady, often around 0.01 to 0.02 | Spikes before a collapse: updates are too large |
+| Clip fraction | `train/clip_fraction` | Roughly 0.1 to 0.3 | Near 0: updates are tiny. Near 0.5 or more: updates keep hitting the clip |
+| Value loss | `train/value_loss` | Falls, then levels off | Grows without limit: return scale or bootstrapping problem |
+| Explained variance | `train/explained_variance` | Rises towards 1 | Stays at or below 0: the critic predicts nothing useful |
+
+The healthy ranges are rules of thumb from practice, not laws. What matters most is change: a metric that was steady and suddenly is not.
+
+To see them, pass `tensorboard_log="runs/"` when creating the model and run `tensorboard --logdir runs`. Andrychowicz et al. (2021) ran a large study of which on-policy settings matter most. It is worth reading once you are tuning in earnest.
+
+## Reading the curve
+
+Each kind of failure leaves a recognisable shape. Pick a symptom to see what usually causes it and what to check first.
+
+<CurveDoctor />
+
+Two shapes deserve extra attention.
+
+**Return up, behaviour wrong** is the one that reaches production. Every metric looks healthy, because the agent is very good at earning the reward. Only watching episodes catches it. Make recorded evaluation episodes a routine part of every run, not something you do when worried.
+
+**Rises, then collapses** is common with PPO and DQN. With PPO, look at `approx_kl` and `clip_fraction` just before the fall. With DQN, remember the dip in Module 6: some recovery is normal, and saving the best checkpoint by evaluation score, rather than the last one, is standard practice.
+
+## One seed is an anecdote
+
+Here is a real experiment on Moss's grid. Two learning rates for the Q-learning agent from Module 5, on a floor with a 10% skid, 150 episodes each. Click through the seeds one at a time, then show all eight.
+
+<SeedSpread />
+
+With one seed, there is always a winner, and it is easy to write a confident sentence about it. Change the seed and the winner can change. With eight seeds, two separate findings appear. The larger learning rate reliably learns faster early on: every one of its curves rises first. But the final scores overlap so much that this experiment cannot say which ends up better. One seed would have given you a single verdict on a question that actually has two parts.
+
+That is the general rule. RL results are distributions, not numbers. Report them as distributions:
+
+- Run **at least five seeds** per setting, more if the differences are small.
+- Report **the mean and an interval**, not the best run. A bootstrap interval, resampling the seeds, needs no assumptions about the shape of the distribution.
+- Show **the worst seed**. If you will deploy whatever one run produces, the worst case matters.
+- For comparisons across many tasks, Agarwal et al. (2021) recommend the interquartile mean, the mean of the middle 50% of runs, which is less swayed by a few outliers than the mean and less wasteful than the median.
+
+## Comparing two settings properly
+
+This script compares two PPO learning rates on CartPole with five seeds each. Evaluation episodes use seeds the agent never trained on.
+
+<CodeFile filename="compare_seeds.py">
+
+```python
+import gymnasium as gym
+import numpy as np
+from stable_baselines3 import PPO
+from stable_baselines3.common.env_util import make_vec_env
+from stable_baselines3.common.evaluation import evaluate_policy
+from stable_baselines3.common.monitor import Monitor
+
+
+def train_and_score(seed, learning_rate, steps=20_000):
+    env = make_vec_env("CartPole-v1", n_envs=4, seed=seed)
+    model = PPO("MlpPolicy", env, n_steps=256, batch_size=64, learning_rate=learning_rate, seed=seed, verbose=0)
+    model.learn(total_timesteps=steps)
+    eval_env = Monitor(gym.make("CartPole-v1"))
+    eval_env.reset(seed=10_000 + seed)  # evaluation episodes the agent never trained on
+    mean, _ = evaluate_policy(model, eval_env, n_eval_episodes=10, deterministic=True)
+    return mean
+
+
+def bootstrap_interval(scores, n=10_000, seed=0):
+    """A 95% interval for the mean, by resampling the seeds with replacement."""
+    rng = np.random.default_rng(seed)
+    means = [rng.choice(scores, size=len(scores), replace=True).mean() for _ in range(n)]
+    return np.percentile(means, [2.5, 97.5])
+
+
+for lr in [3e-4, 1e-3]:
+    scores = np.array([train_and_score(seed, lr) for seed in range(5)])
+    low, high = bootstrap_interval(scores)
+    print(f"learning rate {lr:g}: per seed {np.round(scores).astype(int).tolist()}")
+    print(f"   mean {scores.mean():.0f}, 95% interval {low:.0f} to {high:.0f}, worst seed {scores.min():.0f}")
+```
+
+</CodeFile>
+
+When we ran it, the two settings scored:
+
+| Learning rate | Per seed | Mean | 95% interval | Worst seed |
+|---|---|---|---|---|
+| 3e-4 | 258, 411, 500, 422, 500 | 418 | 337 to 484 | 258 |
+| 1e-3 | 500, 500, 500, 500, 500 | 500 | 500 to 500 | 500 |
+
+Now there is a conclusion you can defend: with a budget of 20,000 steps, the larger learning rate reliably solved the task and the smaller one did not always. Notice the phrase "with a budget of 20,000 steps". With a longer budget the smaller rate might catch up, and on a harder task the larger rate might be unstable. A claim about RL settings is a claim about a task, a budget and a set of seeds.
+
+Seed 0 alone would have given the same direction here, 258 against 500, but you would not have known whether it was a typical seed. The other four told you it was the worst one.
+
+## Keeping evaluation honest
+
+- **Evaluate separately from training**, with exploration off (`deterministic=True`), on a fresh environment.
+- **Use held-out conditions.** If the environment has random layouts or randomised physics, evaluate on seeds or settings that were not used in training, to see whether the policy generalises or has memorised.
+- **Fix the evaluation set** and keep it the same across experiments, like a test set.
+- **Keep recordings.** A short video of a few evaluation episodes per checkpoint is the cheapest reward-hacking detector there is.
+- **Write regression tests for the environment.** Small scripted episodes with known returns catch the bug where a refactor silently changes the reward.
+
+<ChapterSummary>
+- RL fails quietly. Work up a ladder: environment alone, algorithm on a solved task, a shrunk version of your task, then add difficulty back one change at a time. Tune last.
+- Log diagnostics that move before the return does: entropy, approximate KL, clip fraction, value loss and explained variance.
+- Curve shapes point to causes. "Return up, behaviour wrong" is reward hacking until proven otherwise, and only watching episodes catches it.
+- One seed is an anecdote. Use at least five, report the mean with an interval and the worst seed, and state the task and budget along with any conclusion.
+- Evaluate separately, with exploration off, on held-out seeds, with recordings and environment regression tests.
+</ChapterSummary>
+
+<Checkpoint>
+1. Your PPO agent's return is flat at the random-policy level after a million steps. Which two rungs of the ladder would you check first, and what would each tell you?
+2. Just before a collapse in return, `approx_kl` jumps from 0.01 to 0.2. What does that suggest, and which two settings would you try changing?
+3. A colleague reports "our new reward gives a 15% higher return" from one run of each. What would you ask for before believing it?
+</Checkpoint>

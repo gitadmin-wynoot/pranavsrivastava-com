@@ -1,0 +1,233 @@
+---
+title: "When the Table Breaks: Deep Q-Networks"
+summary: "A Q-table needs one row per state, and real problems have more states than atoms in the universe. This module replaces the table with a neural network, shows the two things that go wrong when you do, and builds the replay buffer and target network that DQN uses to fix them, ending in a DQN that balances a pole."
+module: 6
+time: 18
+level: "Intermediate"
+status: "published"
+updatedAt: "2026-12-26"
+---
+
+<ChapterHeader number="6" title="When the Table Breaks: Deep Q-Networks" time="18" />
+
+<LearningObjectives>
+- Explain why tabular methods fail on large state spaces, and what function approximation buys
+- Describe how a Q-network turns the Q-learning update into a regression loss
+- Explain the two main sources of instability, correlated samples and a moving target, and how the replay buffer and target network address them
+- Name the deadly triad and recognise it in a training setup
+- Train a working DQN on CartPole with PyTorch and Gymnasium
+</LearningObjectives>
+
+<Callout type="info">
+**Where you are.** [Module 5](/courses/rl-engineering/05-q-learning) trained a Q-table that had one row for each of Moss's 28 squares. This module asks what happens when there are too many states for a table, and replaces it with a neural network. If you want a refresher on how networks learn, [Deep Learning](/courses/deep-learning) covers it. You need only the idea that a network is a function you can nudge with gradients.
+</Callout>
+
+The warehouse is expanding. Moss is joined by two more robots on a forty-by-forty floor, and now it has a camera. Its Q-table, which fitted on a postcard, needs to grow.
+
+How much? Pick each case and see.
+
+<TableSize />
+
+A single 84-by-84 greyscale frame, the size DQN used for Atari games, has about 10 to the power 16,992 possible values. Even a modest real warehouse has billions of states. No table can store that, and more importantly, the agent would never visit most of the rows even once, so it could never learn them.
+
+## Generalise instead of memorise
+
+The way out is to stop treating every state as a stranger. If Moss has learned that standing one square from the charger is good, a square that looks almost the same should also be good, even if Moss has never stood on it.
+
+That is <KeyTerm definition="Representing values with a parameterised function, such as a neural network, instead of a table. Similar states get similar values, so learning about one state teaches the agent about others.">function approximation</KeyTerm>. Replace the table with a function Q(s, a; θ), where θ (theta) are the weights of a neural network. Feed in a description of the state, get out one Q-value per action.
+
+<Diagram title="A Q-network" caption="The network replaces the table. One forward pass gives the value of every action.">
+{`
+  state s                        Q-network                     one value per action
+  (position, velocity, ...)    ┌────────────────┐
+  ─────────────────────────►   │  layer ─ layer │ ───►   Q(s, left)   =  41.2
+                               │  ─ layer       │ ───►   Q(s, right)  =  43.9   ◄ pick the largest
+                               └────────────────┘
+`}
+</Diagram>
+
+The Q-learning update becomes a regression problem. For a transition (s, a, r, s′), the target is the same as before, `r + γ · max Q(s′, ·)`. The network's prediction is Q(s, a; θ). Train the network to shrink the gap:
+
+```
+loss = ( target − Q(s, a; θ) )²
+```
+
+That looks like supervised learning, and the code looks like supervised learning. But two things about this "dataset" are unlike any supervised dataset, and both break training if you ignore them.
+
+## Problem 1: the data is all alike
+
+In supervised learning, training examples are shuffled. Each batch is a fair sample of the whole dataset. In RL, the natural thing is to learn from each step as it happens. But consecutive steps are almost identical: the robot is in nearly the same place, seeing nearly the same thing.
+
+Train on a long run of near-identical steps and the network gets very good at that one corner of the world and forgets the rest. Then the agent moves on and it swings the other way. Look at how a batch is made up in each mode.
+
+<ReplayBufferDemo />
+
+The fix is the <KeyTerm definition="A store of recent transitions. Training batches are sampled from it at random, so each batch mixes experience from many times and places, and each transition can be reused.">replay buffer</KeyTerm>, also called experience replay. Every transition goes into a big buffer, tens of thousands of steps or more. Each training step samples a random batch from it. Batches become a fair mix of recent experience, and each transition is reused several times, which also makes learning more sample-efficient.
+
+Because Q-learning is off-policy (Module 5), learning from old transitions, collected by an older version of the agent, is allowed. A replay buffer would not work with an on-policy method like SARSA without corrections.
+
+## Problem 2: the target moves
+
+In supervised learning, the label for a photo of a cat is "cat", and it stays "cat". In Q-learning, the target contains `max Q(s′, ·)`, which comes from the same network you are training. Every update changes the network, which changes the targets, which changes the next update. You are chasing your own tail, and with a network, small errors in one place can spread and grow.
+
+The fix is a <KeyTerm definition="A copy of the Q-network used only to compute targets. It is updated slowly (copied every N steps, or blended in a little each step), so targets stay steady for a while.">target network</KeyTerm>. Keep a second copy of the network, use it only to compute targets, and update it slowly: either copy the weights over every few thousand steps (as the original DQN did) or blend a little of the online network into it on every step (a "soft" update). For a while, the target stands still, so the online network has something steady to learn towards.
+
+<Callout type="important">
+These two pieces are why DQN worked. Mnih et al. (2015) reported that removing either the replay buffer or the target network made performance on Atari much worse, and removing both was worse still. They are not tuning tricks; they are load-bearing.
+</Callout>
+
+## The deadly triad
+
+Why is this so much more fragile than the table? Sutton and Barto name three ingredients that, together, can make value estimates diverge, growing without limit:
+
+1. **Function approximation**, so updating one state changes others.
+2. **Bootstrapping**, so targets are built from the agent's own estimates.
+3. **Off-policy learning**, so the data does not match the policy being evaluated.
+
+Any two are usually fine. All three together, which is exactly what DQN is, can blow up. The replay buffer and target network do not remove the triad; they keep it under control. When a value-based agent's loss explodes in Module 11's curve doctor, this is the first suspect.
+
+A related problem is <KeyTerm definition="The max in the Q-learning target tends to pick actions whose values are overestimated by noise, so learned values drift upward.">overestimation</KeyTerm>. The max in the target picks whichever action looks best, and with noisy estimates, the one that looks best is often just the one with the luckiest error. Double DQN (van Hasselt et al., 2016) fixes much of it with a small change: the online network chooses the next action, and the target network scores it.
+
+## A DQN that balances a pole
+
+CartPole is the "hello world" of deep RL. A pole stands on a cart; the agent pushes the cart left or right to keep the pole upright. The state is four numbers: cart position, cart velocity, pole angle and pole angular velocity. Every step the pole stays up pays +1, and an episode is cut off at 500 steps. The state is continuous, so there is no table to fill in: this needs a network.
+
+Install the libraries once, then run the script. It takes about twenty seconds on a laptop CPU.
+
+<CodeFile filename="terminal">
+
+```bash
+pip install "gymnasium>=1.0" torch numpy
+```
+
+</CodeFile>
+
+<CodeFile filename="dqn_cartpole.py">
+
+```python
+import random
+from collections import deque
+
+import gymnasium as gym
+import numpy as np
+import torch
+import torch.nn as nn
+
+SEED = 0
+random.seed(SEED)
+np.random.seed(SEED)
+torch.manual_seed(SEED)
+
+env = gym.make("CartPole-v1")
+env.action_space.seed(SEED)  # random exploration actions are seeded too
+n_obs = env.observation_space.shape[0]
+n_actions = env.action_space.n
+
+
+def make_net():
+    return nn.Sequential(nn.Linear(n_obs, 64), nn.ReLU(), nn.Linear(64, 64), nn.ReLU(), nn.Linear(64, n_actions))
+
+
+q_net = make_net()
+target_net = make_net()
+target_net.load_state_dict(q_net.state_dict())
+optimiser = torch.optim.Adam(q_net.parameters(), lr=5e-4)
+
+buffer = deque(maxlen=50_000)  # the replay buffer
+GAMMA, BATCH, TOTAL_STEPS = 0.99, 64, 50_000
+LEARN_START, TAU = 1_000, 0.005
+
+
+def epsilon_at(step):
+    return max(0.05, 1.0 - step / 10_000)  # explore a lot early, then less
+
+
+obs, _ = env.reset(seed=SEED)
+episode_return, returns = 0.0, []
+for step in range(TOTAL_STEPS):
+    if random.random() < epsilon_at(step):
+        action = env.action_space.sample()
+    else:
+        with torch.no_grad():
+            action = int(q_net(torch.as_tensor(obs, dtype=torch.float32)).argmax())
+
+    next_obs, reward, terminated, truncated, _ = env.step(action)
+    # Store `terminated`, not `truncated`: a time limit is not the end of the world.
+    buffer.append((obs, action, reward, next_obs, float(terminated)))
+    obs, episode_return = next_obs, episode_return + reward
+    if terminated or truncated:
+        returns.append(episode_return)
+        obs, _ = env.reset()
+        episode_return = 0.0
+
+    if step >= LEARN_START:
+        batch = random.sample(buffer, BATCH)
+        o, a, r, o2, done = (torch.as_tensor(np.array(x), dtype=torch.float32) for x in zip(*batch))
+        with torch.no_grad():
+            target = r + GAMMA * (1 - done) * target_net(o2).max(dim=1).values
+        q = q_net(o).gather(1, a.long().unsqueeze(1)).squeeze(1)
+        loss = nn.functional.smooth_l1_loss(q, target)
+        optimiser.zero_grad()
+        loss.backward()
+        optimiser.step()
+
+        # The target network trails the online one slowly (a "soft" update).
+        with torch.no_grad():
+            for p_target, p in zip(target_net.parameters(), q_net.parameters()):
+                p_target.mul_(1 - TAU).add_(TAU * p)
+
+    if (step + 1) % 5_000 == 0 and returns:
+        print(f"step {step + 1:>6}: average return of the last 20 episodes {np.mean(returns[-20:]):6.1f}")
+
+
+def evaluate(net, episodes=10):
+    eval_env = gym.make("CartPole-v1")
+    scores = []
+    for i in range(episodes):
+        o, _ = eval_env.reset(seed=1000 + i)
+        done, total = False, 0.0
+        while not done:
+            with torch.no_grad():
+                a = int(net(torch.as_tensor(o, dtype=torch.float32)).argmax())
+            o, r, terminated, truncated, _ = eval_env.step(a)
+            total += r
+            done = terminated or truncated
+        scores.append(total)
+    return np.mean(scores)
+
+
+print(f"greedy policy, exploration off, 10 episodes: {evaluate(q_net):.1f} (500 is the maximum)")
+```
+
+</CodeFile>
+
+Every piece from this module is in there: the network that replaces the table, the replay buffer (`buffer`), sampled random batches, the target network with a soft update, ε decaying from 1 to 0.05, and the loss between the prediction and `r + γ · max Q_target(s′)`.
+
+As written, with `SEED = 0`, the greedy policy keeps the pole up for the full 500 steps in every evaluation episode. Change the seed and the story changes. When we ran seeds 0 to 3, two reached 500, while seeds 2 and 3 were still bouncing around 100 after 50,000 steps, rising and falling without settling. Even the good runs had stretches where the average return fell back before recovering. That is what DQN looks like in practice: it works, but how well depends on luck, and a single run tells you little. Module 11 is about measuring that properly, and Module 8 introduces PPO, which is usually much steadier on tasks like this.
+
+Notice the comment on `terminated`. CartPole cuts episodes at 500 steps. That cut is not a failure, so the target should still include the future value of the next state. Getting this wrong is one of the most common bugs in RL code, and Module 10 shows how much it costs.
+
+<Callout type="tip">
+In real projects you would not write DQN yourself. Stable-Baselines3 has a tested `DQN` class, and the RL Baselines3 Zoo publishes tuned settings for common environments. Writing it once by hand is still worth it: when the library's version misbehaves, you will know what each setting does.
+</Callout>
+
+## What DQN can and cannot do
+
+DQN handles huge state spaces, but it still has to compute `max over a` of Q(s, a). That is easy when there are two or eighteen actions. It is impossible when the action is continuous, such as "turn the wheel by 13.7 degrees" or "apply 2.4 newtons to each of seven joints". You cannot take the max over infinitely many options.
+
+For those problems, and for others where the best behaviour is random by nature, we need a different idea: learn the behaviour directly, instead of learning values and reading the behaviour off them. That is the next module.
+
+<ChapterSummary>
+- Tables need a row per state and cannot generalise. Real state spaces are astronomically large, so values are represented by a neural network instead.
+- A Q-network turns the Q-learning update into a regression loss: (r + γ · max Q(s′) − Q(s, a))².
+- Consecutive RL samples are strongly correlated. A replay buffer samples random batches from past experience, which breaks the correlation and reuses data.
+- The target depends on the network being trained. A slowly updated target network keeps it steady.
+- Function approximation, bootstrapping and off-policy learning together form the deadly triad, which can make values diverge. Overestimation from the max is a related issue that Double DQN reduces.
+- DQN needs a small, discrete set of actions, because it takes a max over them.
+</ChapterSummary>
+
+<Checkpoint>
+1. Explain why training on the last 16 steps in order, instead of sampling from a replay buffer, can make the network forget what it learned about another part of the warehouse.
+2. In your own words, what goes wrong if the same network is used both to make predictions and to compute their targets, with no target network?
+3. A team wants to use DQN to control the steering angle of a car, any value between -30 and +30 degrees. What is the problem, and what kind of method should they look at instead?
+</Checkpoint>

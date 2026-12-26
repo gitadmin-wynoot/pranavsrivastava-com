@@ -1,0 +1,254 @@
+---
+title: "Building Environments and Training Loops"
+summary: "Most RL bugs live in the environment, not the algorithm. This module turns Moss's warehouse into a real Gymnasium environment, explains the reset and step contract, observation and action design, vectorised environments and seeding, shows exactly what the truncation bug costs, and trains PPO on the result."
+module: 10
+time: 18
+level: "Intermediate"
+status: "published"
+updatedAt: "2026-12-26"
+---
+
+<ChapterHeader number="10" title="Building Environments and Training Loops" time="18" />
+
+<LearningObjectives>
+- Write a custom Gymnasium environment with correct spaces, reset, step and seeding
+- Explain the difference between terminated and truncated, and quantify the cost of mixing them up
+- Design observations that satisfy the Markov assumption and are on a sensible scale
+- Check an environment with a checker, a random policy and a scripted policy before training on it
+- Train and evaluate PPO on your own environment with Stable-Baselines3
+</LearningObjectives>
+
+<Callout type="info">
+**Where you are.** [Module 8](/courses/rl-engineering/08-actor-critic-and-ppo) trained PPO on CartPole, an environment somebody else built and tested. Real projects start without one. This module builds Moss's warehouse from [Module 1](/courses/rl-engineering/01-learning-from-consequences) as a proper environment, using what [Module 9](/courses/rl-engineering/09-reward-design) said about rewards.
+</Callout>
+
+The team wants to train Moss with PPO. They have the algorithm from a library and a GPU booked. What they do not have is the thing the algorithm learns from: the environment.
+
+In RL, the environment is your dataset, your labels and your test set rolled into one. A bug in a supervised dataset usually shows up as poor accuracy. A bug in an environment often shows up as an agent that learns very well, to exploit the bug. That is why experienced RL engineers spend more time on the environment than on the algorithm.
+
+## The Gymnasium contract
+
+<KeyTerm definition="The maintained successor to OpenAI Gym: a standard Python API for RL environments, plus a collection of reference environments such as CartPole.">Gymnasium</KeyTerm> is the standard interface between environments and RL libraries. If your environment follows it, Stable-Baselines3, RLlib, CleanRL and others can train on it unchanged. The contract is small:
+
+| Piece | What it is |
+|---|---|
+| `action_space` | What actions look like. `Discrete(4)` for four buttons, `Box(...)` for continuous dials |
+| `observation_space` | What observations look like: shape, type, range |
+| `reset(seed=None)` | Start a new episode. Returns `(observation, info)` |
+| `step(action)` | Apply one action. Returns `(observation, reward, terminated, truncated, info)` |
+
+This is the same reset, choose, step, record loop as the tiny `Warehouse` class in Module 1, made formal.
+
+## Terminated is not truncated
+
+`step` returns two separate end flags, and the difference between them matters a great deal.
+
+- `terminated` means the task really ended: Moss reached the charger or the oil. There is no future. The value of what comes next is zero.
+- `truncated` means **you** stopped the episode, usually because of a time limit. The world did not end. If you had let Moss keep going, there would have been more reward.
+
+The learning target must treat them differently. On termination, the target is just the reward. On truncation, the target is the reward plus γ times the value of the next state, because that future still exists. Older versions of the Gym API had a single `done` flag, and treating every time limit as the end of the world was a very common bug. Pardo et al. (2018) studied it in detail.
+
+How much does it cost? Take a balancing robot that earns +1 every step and never falls, with episodes cut at 200 steps. Every state is equally good. The correct value of every state is `1 / (1 − γ)`.
+
+<TruncationBug />
+
+With γ = 0.99, the correct value is 100, but with the bug the agent learns targets that average about 57. It also learns that the same state is worth 100 early in an episode and 1 near the cut, which makes no sense, because the robot cannot see the clock. The red line is noise to it. In a real task, that noise lands on the states near the time limit, which are often the states where the agent is doing best.
+
+<Callout type="important">
+There are two correct fixes. Either keep `terminated` and `truncated` apart and only stop bootstrapping on `terminated`, which is what Stable-Baselines3 does with Gymnasium environments. Or, if the time limit is part of the task, put the time remaining into the observation, so the agent can see the clock.
+</Callout>
+
+## Designing the observation
+
+The observation is everything the agent knows. Three rules cover most mistakes.
+
+**It must be Markov enough.** Module 4's assumption: the observation should contain what matters for the future. If Moss's skid chance depends on how long it has been driving, and the observation does not include that, Moss will see the same observation lead to different results and cannot learn why. A ball's position without its velocity is the classic example: you cannot tell if it is rising or falling. Common fixes are to add the missing quantity, stack the last few frames (as DQN did on Atari), or use a recurrent network.
+
+**It should be on a sensible scale.** Neural networks learn badly when one input is in the thousands and another is between 0 and 1. Scale inputs to similar ranges yourself, as the code below does, or use a normalising wrapper such as Stable-Baselines3's `VecNormalize`.
+
+**It should not leak what the agent should not know.** If a training-only signal, such as the true position of a hidden object, is in the observation, the agent will rely on it and fail when deployed without it.
+
+## Designing the action space
+
+Keep actions as simple as the task allows. Four buttons learn far faster than continuous wheel speeds. For continuous control, keep each action dimension in a fixed range, usually -1 to 1, and scale inside the environment. Algorithms assume this, and an action space of -500 to 500 can make an exploration policy look like it is doing nothing.
+
+## The warehouse as a Gymnasium environment
+
+<CodeFile filename="moss_env.py">
+
+```python
+import gymnasium as gym
+import numpy as np
+from gymnasium import spaces
+
+
+class MossWarehouseEnv(gym.Env):
+    """Moss's 5 x 6 warehouse as a Gymnasium environment."""
+
+    metadata = {"render_modes": ["ansi"]}
+    ROWS, COLS = 5, 6
+    START, CHARGER = (4, 0), (4, 5)
+    SPILLS = {(4, 1), (4, 2), (4, 3), (4, 4)}
+    SHELVES = {(1, 1), (1, 4)}
+    MOVES = [(-1, 0), (0, 1), (1, 0), (0, -1)]  # up, right, down, left
+
+    def __init__(self, skid=0.0, max_steps=50, render_mode=None):
+        self.skid = skid
+        self.max_steps = max_steps
+        self.render_mode = render_mode
+        self.action_space = spaces.Discrete(4)
+        # Row and column, scaled to [0, 1] so the network sees small, similar-sized numbers.
+        self.observation_space = spaces.Box(low=0.0, high=1.0, shape=(2,), dtype=np.float32)
+
+    def _obs(self):
+        return np.array([self.pos[0] / (self.ROWS - 1), self.pos[1] / (self.COLS - 1)], dtype=np.float32)
+
+    def reset(self, *, seed=None, options=None):
+        super().reset(seed=seed)  # seeds self.np_random
+        self.pos = self.START
+        self.steps = 0
+        return self._obs(), {}
+
+    def step(self, action):
+        a = int(action)
+        if self.np_random.random() < self.skid:
+            a = (a + self.np_random.choice([1, 3])) % 4
+        r, c = self.pos[0] + self.MOVES[a][0], self.pos[1] + self.MOVES[a][1]
+        if 0 <= r < self.ROWS and 0 <= c < self.COLS and (r, c) not in self.SHELVES:
+            self.pos = (r, c)
+        self.steps += 1
+
+        terminated = self.pos == self.CHARGER or self.pos in self.SPILLS  # the task really ended
+        truncated = not terminated and self.steps >= self.max_steps  # we stopped the clock
+        if self.pos == self.CHARGER:
+            reward = 10.0
+        elif self.pos in self.SPILLS:
+            reward = -10.0
+        else:
+            reward = -1.0
+        return self._obs(), reward, terminated, truncated, {"position": self.pos}
+
+    def render(self):
+        rows = []
+        for r in range(self.ROWS):
+            row = ""
+            for c in range(self.COLS):
+                sq = (r, c)
+                row += "M" if sq == self.pos else "#" if sq in self.SHELVES else "~" if sq in self.SPILLS else "C" if sq == self.CHARGER else "."
+            rows.append(row)
+        return "\n".join(rows)
+```
+
+</CodeFile>
+
+Points to notice:
+
+- `super().reset(seed=seed)` seeds `self.np_random`. All randomness, the skids here, goes through it, so a run with the same seed is the same run.
+- `terminated` and `truncated` are computed separately, and never both true.
+- The observation is scaled to between 0 and 1, and its `dtype` matches the declared space. A mismatch is one of the most common errors the checker catches.
+
+## Check before you train
+
+<CodeFile filename="train_moss.py">
+
+```python
+from stable_baselines3 import PPO
+from stable_baselines3.common.env_checker import check_env
+from stable_baselines3.common.env_util import make_vec_env
+from stable_baselines3.common.evaluation import evaluate_policy
+from stable_baselines3.common.monitor import Monitor
+
+from moss_env import MossWarehouseEnv
+
+# 1. Check the environment follows the Gymnasium API before training anything.
+check_env(MossWarehouseEnv())
+
+# 2. Sanity baselines: a random policy and a hand-written good one.
+def scripted(obs):
+    row, col = round(obs[0] * 4), round(obs[1] * 5)
+    if row == 4 and col == 0:
+        return 0  # up, off the bottom row
+    if col < 5:
+        return 1  # right along row 3
+    return 2  # down onto the charger
+
+env = MossWarehouseEnv()
+env.action_space.seed(0)
+for name, policy in [("random", lambda o: env.action_space.sample()), ("scripted", scripted)]:
+    totals = []
+    for i in range(100):
+        obs, _ = env.reset(seed=i)
+        done, total = False, 0.0
+        while not done:
+            obs, reward, terminated, truncated, _ = env.step(policy(obs))
+            total += reward
+            done = terminated or truncated
+        totals.append(total)
+    print(f"{name:>8} policy: average return {sum(totals) / len(totals):6.2f}")
+
+# 3. Train PPO on eight copies of the environment.
+vec_env = make_vec_env(MossWarehouseEnv, n_envs=8, seed=0)
+model = PPO("MlpPolicy", vec_env, n_steps=128, batch_size=256, ent_coef=0.01, seed=0, verbose=0)
+model.learn(total_timesteps=60_000)
+
+# 4. Evaluate with exploration off, on a separate environment.
+mean, std = evaluate_policy(model, Monitor(MossWarehouseEnv()), n_eval_episodes=20, deterministic=True)
+print(f"     PPO policy: average return {mean:6.2f} ± {std:.2f} (best possible: 4)")
+
+# 5. Watch one episode.
+env = MossWarehouseEnv(render_mode="ansi")
+obs, _ = env.reset(seed=0)
+done = False
+while not done:
+    action, _ = model.predict(obs, deterministic=True)
+    obs, reward, terminated, truncated, info = env.step(action)
+    done = terminated or truncated
+print(env.render())
+```
+
+</CodeFile>
+
+The script follows the order that saves the most time:
+
+<Steps>
+<Step number="1" title="Run the API checker">
+`check_env` catches wrong shapes, wrong dtypes, observations outside their declared space and broken `reset` signatures in a second, rather than an hour into training.
+</Step>
+<Step number="2" title="Score a random and a scripted policy">
+The random policy gives the floor; the scripted one shows the best score is reachable and the reward ranks good behaviour above bad. Here they score about -19 and exactly +4. If the scripted policy does not beat random clearly, stop and fix the environment or reward.
+</Step>
+<Step number="3" title="Train on several copies at once">
+`make_vec_env` runs eight copies of the environment side by side. Each rollout gets more varied data, and on a multi-core machine it is faster. Each copy gets its own seed derived from the one you pass.
+</Step>
+<Step number="4" title="Evaluate separately, with exploration off">
+Use a fresh environment and `deterministic=True`, as Module 5 recommended. Training return includes exploration; this is the policy you would ship.
+</Step>
+<Step number="5" title="Watch an episode">
+Render it. The numbers say it scores +4; watching says how.
+</Step>
+</Steps>
+
+On our laptop the whole script ran in about five seconds, and the trained policy scored exactly +4 on every evaluation episode, matching the scripted policy. Try `MossWarehouseEnv(skid=0.2)` and see whether PPO finds the safer route from Module 4.
+
+## Simulators and the real world
+
+Almost all RL is trained in simulation, because real trials are slow, expensive or dangerous. The catch is the <KeyTerm definition="The difference between how a simulator behaves and how the real system behaves. A policy that exploits simulator quirks can fail in reality.">sim-to-real gap</KeyTerm>. A policy can learn to exploit a quirk of the simulator, such as friction that is slightly too high, and fail on the real floor.
+
+The most widely used defence is <KeyTerm definition="Randomising simulator parameters (friction, mass, lighting, delays) during training so the policy learns to work across a range of conditions, including, hopefully, the real one.">domain randomisation</KeyTerm>: vary the simulator's physics and appearance in every episode, so the policy cannot rely on any one setting (Tobin et al., 2017). OpenAI's robot hand that solved a Rubik's Cube was trained entirely in simulation with heavy randomisation (OpenAI, 2019). For Moss, that would mean randomising the skid chance, the oil's position and the sensor noise.
+
+Speed matters too. RL needs millions of steps for real problems. An environment that takes 10 milliseconds per step needs almost three hours for a million steps; one that takes 10 microseconds needs ten seconds. Profile the environment before you profile the network.
+
+<ChapterSummary>
+- The environment is the RL engineer's dataset. Bugs in it are exploited, not just suffered.
+- Gymnasium's contract: action and observation spaces, reset returning (observation, info), and step returning (observation, reward, terminated, truncated, info).
+- Terminated means the task ended; truncated means you stopped it. Only termination stops bootstrapping. Mixing them up teaches wrong values, badly so as γ approaches 1.
+- Observations should hold what matters for the future, sit on similar scales, and not leak training-only information.
+- Before training: run the checker, score a random and a scripted policy, then train on vectorised copies and evaluate with exploration off.
+- Simulators make RL practical. Domain randomisation helps policies survive the sim-to-real gap.
+</ChapterSummary>
+
+<Checkpoint>
+1. Moss's episode ends because it reached the 50-step limit while standing two squares from the charger. Which flag is set, and what should the learning target for that last step be?
+2. Your environment's observation is the robot's position but not its velocity, and training stalls. Explain why, using the Markov assumption, and give two fixes.
+3. Your scripted "good" policy scores about the same as random. What does that tell you, and what should you do before training any agent?
+</Checkpoint>

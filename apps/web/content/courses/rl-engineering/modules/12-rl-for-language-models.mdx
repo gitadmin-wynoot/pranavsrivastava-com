@@ -1,0 +1,220 @@
+---
+title: "RL for Language Models: RLHF, DPO and GRPO"
+summary: "A language model is a policy, and every idea in this course applies to it. This module maps the MDP onto text generation, walks through RLHF (preferences, reward model, PPO with a KL penalty), shows exactly why the KL leash matters, then covers DPO and the verifiable-reward methods, GRPO included, behind recent reasoning models."
+module: 12
+time: 18
+level: "Advanced"
+status: "published"
+updatedAt: "2026-12-26"
+---
+
+<ChapterHeader number="12" title="RL for Language Models: RLHF, DPO and GRPO" time="18" />
+
+<LearningObjectives>
+- Map states, actions, rewards and episodes onto a language model generating a reply
+- Describe the three stages of RLHF, and train a toy reward model from pairwise preferences
+- Explain why RLHF penalises drift from the starting model, and predict what happens when the penalty is too weak
+- Compare RLHF with DPO, and say what DPO removes
+- Explain how GRPO computes advantages without a critic, and why some prompts teach it nothing
+</LearningObjectives>
+
+<Callout type="info">
+**Where you are.** This module uses three earlier ones directly: the advantage and baseline from [Module 7](/courses/rl-engineering/07-policy-gradients), PPO from [Module 8](/courses/rl-engineering/08-actor-critic-and-ppo), and reward hacking from [Module 9](/courses/rl-engineering/09-reward-design). If you want a refresher on how language models generate text, [Large Language Models](/courses/large-language-models) covers it.
+</Callout>
+
+The company that runs Moss's warehouse also has a customer support chatbot. It was trained the usual way: pre-trained on a huge amount of text, then fine-tuned on a few thousand example conversations written by the support team. It is fluent. It is also, sometimes, curt, vague, or happy to promise refunds nobody approved.
+
+Writing more examples helps a little. But the team cannot write the perfect reply to every message. What they can do easily is look at two replies and say which one is better. That is a reward signal, and the model is a policy. Everything in this course applies.
+
+## A language model is a policy
+
+| RL idea | In a language model |
+|---|---|
+| State | The prompt plus every token generated so far |
+| Action | The next token, chosen from a vocabulary of tens of thousands |
+| Policy π | The model itself: a probability for each possible next token |
+| Episode | One full reply, ending at an end-of-text token or a length limit |
+| Reward | Usually one number for the whole reply, given at the end |
+
+Two features make this an unusual RL problem. The action space is huge, and the reward is very sparse: one number after hundreds of tokens, so credit assignment (Module 3) is hard. And there is a very strong starting policy, the pre-trained model, which already writes well. The goal is to adjust it, not to learn from scratch. Both shape the methods below.
+
+## RLHF in three stages
+
+<KeyTerm definition="Reinforcement learning from human feedback: tune a model with RL against a reward model trained on human preference comparisons.">RLHF</KeyTerm>, as described for InstructGPT by Ouyang et al. (2022), has three stages.
+
+<Diagram title="RLHF, stage by stage" caption="Stage 3 is the PPO of Module 8, with a reward model as the environment's reward and a KL penalty as a leash.">
+{`
+  1. Supervised fine-tuning           2. Reward model                     3. RL with PPO
+  ┌──────────────────────┐           ┌──────────────────────────┐       ┌──────────────────────────────┐
+  │ pre-trained model    │           │ people compare replies:  │       │ policy writes a reply        │
+  │  + example replies   │──► SFT ──►│   "A is better than B"   │──RM──►│ reward = RM(reply)           │
+  │  written by people   │   model   │ train a model to score   │       │        − β · KL(policy ‖ SFT)│
+  └──────────────────────┘           │ replies the same way     │       │ update with PPO              │
+                                     └──────────────────────────┘       └──────────────────────────────┘
+`}
+</Diagram>
+
+1. **Supervised fine-tuning (SFT).** Train on example replies written by people. This gives a decent starting policy, and it becomes the reference model for stage 3.
+2. **Train a reward model.** Show people two replies to the same prompt and ask which is better. Train a model to give a scalar score so that preferred replies score higher.
+3. **Optimise the policy with RL.** Generate replies, score them with the reward model, and update the policy with PPO, while penalising it for drifting too far from the SFT model.
+
+## Stage 2: scores from comparisons
+
+Why comparisons, not scores? People are inconsistent at giving absolute scores ("is this a 6 or a 7?") but much more reliable at saying which of two is better. The <KeyTerm definition="A model of pairwise preferences: the probability that A is preferred to B is sigmoid(score(A) − score(B)).">Bradley–Terry model</KeyTerm> turns comparisons into scores. It assumes:
+
+```
+P(A is preferred to B) = sigmoid( score(A) − score(B) )
+```
+
+and learns the scores that make the observed preferences most likely. Here it is for four support replies and about eighty comparisons, a few of which go the "wrong" way, as real labels do.
+
+<CodeFile filename="reward_model.py">
+
+```python
+import math
+import random
+
+replies = ["tracking link + new date", "asks for the order number", "'we're looking into it'", "curt: 'delays happen'"]
+
+# Each pair is (preferred, rejected), as a labeller would choose. Labellers are not perfectly
+# consistent: a few pairs go the "wrong" way, as in real preference data.
+pairs = [(0, 1)] * 12 + [(1, 0)] * 3 + [(0, 2)] * 14 + [(1, 2)] * 10 + [(2, 1)] * 4 + [(2, 3)] * 13 + [(0, 3)] * 15 + [(1, 3)] * 14
+
+
+def sigmoid(x):
+    return 1 / (1 + math.exp(-x))
+
+
+# Bradley-Terry: P(a is preferred to b) = sigmoid(score[a] - score[b]). Learn the scores.
+scores = [0.0] * len(replies)
+rng = random.Random(0)
+for epoch in range(200):
+    rng.shuffle(pairs)
+    for win, lose in pairs:
+        p = sigmoid(scores[win] - scores[lose])
+        step = 0.05 * (1 - p)  # gradient of log p
+        scores[win] += step
+        scores[lose] -= step
+
+mean = sum(scores) / len(scores)
+for name, s in sorted(zip(replies, scores), key=lambda x: -x[1]):
+    print(f"{s - mean:+.2f}  {name}")
+print(f"P(tracking link beats 'looking into it') = {sigmoid(scores[0] - scores[2]):.2f}")
+```
+
+</CodeFile>
+
+The learned scores rank the replies the way the labellers did on balance, despite the inconsistent pairs. The curt reply never wins a comparison, so its score keeps falling for as long as training runs. Real reward models are neural networks reading the full text, with regularisation to stop scores running away, but the loss is the same idea: push the preferred reply's score above the rejected one's.
+
+Note what the reward model is: a learned guess at what people prefer, trained on a finite set of comparisons. It is a proxy. Module 9 told you what strong optimisers do to proxies.
+
+## Stage 3: why the leash
+
+In stage 3, the policy is optimised to get high reward-model scores. If that were the whole objective, the policy would move wherever the reward model is wrong in its favour: replies that are longer, more flattering or more confident than people actually like, or the occasional promise the reward model happens to love. Gao et al. (2022) measured this directly: as a policy is optimised harder against a reward model, its score from that reward model keeps rising while its score from a better "gold" reward model rises, peaks and then falls.
+
+So RLHF adds a penalty for drifting from the SFT model:
+
+```
+objective = reward_model(reply) − β · KL( policy ‖ SFT model )
+```
+
+The <KeyTerm definition="Kullback–Leibler divergence: a measure of how different one probability distribution is from another. Zero when they are the same.">KL divergence</KeyTerm> measures how far the tuned model's distribution over replies has moved from the original. β sets how hard the leash pulls. For this objective, the best possible policy has a simple exact form: each reply's probability is the original probability times `exp(reward / β)`, renormalised. The interactive uses that formula, so what you see is the true optimum for each β, not a noisy training run.
+
+<KlLeash />
+
+Slide β from tight to loose and watch the three numbers. The reward-model score only ever goes up. True quality goes up at first, as the model shifts towards the good replies, then falls, as the model shifts towards the one reply the reward model overrates: the gushing apology with a refund promise it cannot keep. That reply was rare in the original model, and the leash is the only thing keeping it rare.
+
+This is the whole story of reward model over-optimisation on one screen. In practice, teams watch KL during training, compare checkpoints with fresh human judgements, and stop or tighten β when the reward-model score keeps climbing while human ratings do not.
+
+## DPO: skipping the reward model
+
+RLHF has a lot of moving parts: a reward model, a policy, a value network, a reference model, and PPO's settings. <KeyTerm definition="Direct Preference Optimisation (Rafailov et al., 2023): fine-tune the policy directly on preference pairs with a classification-style loss, without training a separate reward model or running RL.">DPO</KeyTerm> (Rafailov et al., 2023) noticed that the exact optimum formula above can be turned around. If the best policy is the reference times `exp(reward / β)`, then the reward is implied by the ratio between the policy and the reference. Substitute that into the Bradley–Terry loss and you get a loss on the policy directly:
+
+```
+loss = − log sigmoid( β · [ log π(preferred)/π_ref(preferred)  −  log π(rejected)/π_ref(rejected) ] )
+```
+
+In words: raise the probability of the preferred reply and lower the rejected one's, measured relative to the reference model. There is no separate reward model and no sampling during training: it trains like supervised learning on preference pairs. That makes it cheaper and more stable, and it became very widely used.
+
+| | RLHF with PPO | DPO |
+|---|---|---|
+| Separate reward model | Yes | No (implicit) |
+| Samples new replies during training | Yes | No, uses a fixed dataset of pairs |
+| Moving parts | Many | Few |
+| Can improve on replies outside the dataset | Yes, by exploring | Limited to what the pairs cover |
+
+## Verifiable rewards and GRPO
+
+For some tasks you do not need people or a reward model at all. A maths answer is right or wrong. Code passes its tests or not. When a program can check the result, the reward is exact and cannot be flattered. Training on these is called RL with verifiable rewards.
+
+<KeyTerm definition="Group Relative Policy Optimisation (Shao et al., 2024): a PPO-style method that drops the critic. For each prompt it samples a group of answers and uses each answer's reward relative to the group's mean and spread as its advantage.">GRPO</KeyTerm> was introduced in the DeepSeekMath paper (Shao et al., 2024) and used to train the DeepSeek-R1 reasoning models (DeepSeek-AI, 2025). Its key idea is a cheaper advantage. PPO needs a critic network, as large as the policy, to estimate V(s). GRPO samples a group of answers to the same prompt and uses the group as the baseline:
+
+```
+advantage of answer i = ( reward_i − mean of the group's rewards ) / std of the group's rewards
+```
+
+That is the baseline from Module 7, computed from siblings instead of a learned critic. Answers better than their group are made more likely, worse ones less likely, with PPO's clip and a KL penalty as before.
+
+<GrpoGroup />
+
+Click a reward to flip it, and make all six the same. Every advantage becomes zero. A prompt the model always gets right, or always gets wrong, teaches it nothing, because no answer is better than its siblings. That is why teams building these pipelines pay close attention to the difficulty of their prompts: the useful ones are those the model solves sometimes.
+
+<CodeFile filename="grpo_advantages.py">
+
+```python
+import re
+
+
+def verifier_reward(completion, correct=84):
+    """1 if the last number in the answer is correct, else 0. No model involved."""
+    numbers = re.findall(r"-?\d+", completion)
+    return 1.0 if numbers and int(numbers[-1]) == correct else 0.0
+
+
+def group_advantages(rewards, eps=1e-6):
+    mean = sum(rewards) / len(rewards)
+    std = (sum((r - mean) ** 2 for r in rewards) / len(rewards)) ** 0.5
+    return [(r - mean) / (std + eps) for r in rewards]
+
+
+group = [
+    "12 x 7 = 84. Answer: 84",
+    "12 + 7 = 19. Answer: 19",
+    "Seven twelves: 12, 24, 36, 48, 60, 72, 84. Answer: 84",
+    "There are 7 crates. Answer: 7",
+    "12 x 7 = 96. Answer: 96",
+    "7 x 10 = 70, 7 x 2 = 14, total 84",
+]
+rewards = [verifier_reward(c) for c in group]
+for c, r, a in zip(group, rewards, group_advantages(rewards)):
+    print(f"reward {r:.0f}  advantage {a:+.2f}  {c}")
+
+print("\nall correct:", [round(a, 2) for a in group_advantages([1.0] * 6)], "<- no learning signal")
+```
+
+</CodeFile>
+
+<Callout type="warning">
+Verifiers can be gamed too. This one checks only the last number in the answer, so "19, or maybe 84" would score 1. Real pipelines check the answer's format strictly, sandbox any code they run, and watch for answers that satisfy the checker without being right. Module 9 applies here unchanged.
+</Callout>
+
+## The engineering, in practice
+
+- **Libraries.** You will rarely write these loops yourself. Libraries such as Hugging Face TRL provide PPO, DPO and GRPO trainers for language models.
+- **The leash is a dial you watch.** Log KL from the reference model, reply length and a sample of outputs throughout training. A sudden rise in length is a common early sign of reward hacking.
+- **Evaluate with something the policy was not trained on**: fresh human ratings, a held-out reward model, or a benchmark with verifiable answers.
+- **Seeds and variance still apply.** Module 11's advice holds; the runs are just far more expensive, which makes it more tempting to skip, and more costly when you do.
+
+<ChapterSummary>
+- A language model is a policy: the state is the text so far, the action is the next token, and the reward usually arrives once, for the whole reply.
+- RLHF: supervised fine-tuning, a reward model trained on pairwise preferences (Bradley–Terry), then PPO against the reward model with a KL penalty to the fine-tuned model.
+- The reward model is a proxy. Optimise it too hard and its score keeps rising while real quality falls. The KL penalty is the leash; β sets its strength.
+- DPO folds the reward model into the policy and trains directly on preference pairs, with no sampling during training.
+- With verifiable rewards, GRPO replaces the critic with a group baseline: each answer's advantage is its reward relative to its siblings. Prompts where every answer scores the same give no signal.
+</ChapterSummary>
+
+<Checkpoint>
+1. Why are pairwise comparisons usually collected instead of asking people to score each reply from 1 to 10?
+2. During RLHF, the reward-model score rises steadily for three days, but fresh human ratings stopped improving on day one. What is happening, and name two things you could change.
+3. In a GRPO run, 70% of the training prompts are answered correctly by every sample in their group. What does that mean for training, and what would you do about it?
+</Checkpoint>

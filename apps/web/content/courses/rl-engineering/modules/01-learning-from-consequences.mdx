@@ -1,0 +1,210 @@
+---
+title: "Learning from Consequences"
+summary: "What reinforcement learning is, told through one small warehouse robot. The agent, the environment, states, actions, rewards and episodes, and why learning from consequences is different from learning from answers."
+module: 1
+time: 14
+level: "Beginner"
+status: "published"
+updatedAt: "2026-12-26"
+---
+
+<ChapterHeader number="1" title="Learning from Consequences" time="14" />
+
+<LearningObjectives>
+- Name the five parts of every reinforcement learning problem: agent, environment, state, action and reward
+- Explain how learning from consequences differs from learning from labelled answers
+- Write down a trajectory and add up its return
+- Write a tiny environment and a random agent in plain Python, and run them
+</LearningObjectives>
+
+<Callout type="info">
+**Where you are.** This is the first module, so there is nothing earlier to build on. If you have done [Machine Learning Fundamentals](/courses/machine-learning-fundamentals) you will recognise the word "reinforcement" from its three families of learning. This course is the long version of that one paragraph.
+</Callout>
+
+A small robot called Moss works the night shift in a warehouse. Its job, for now, is simple. When its battery runs low, it has to drive to the charger.
+
+Nobody has given Moss a map. Nobody has told it which way the charger is. There is an oil spill along the bottom row, and two shelves block the way in places. Moss has four buttons, up, right, down and left, and a voice in its ear that says one number after every move.
+
+That number is the whole course. It is called the reward, and everything Moss will ever learn, it learns from it.
+
+## Who this is for
+
+You might be an engineer who has heard that RL trained AlphaGo and tunes chatbots, and wants to know what is actually going on underneath. You will build every idea by hand before you meet the library that does it for you.
+
+You might already train models with supervised learning and wonder why RL has a reputation for being fiddly. By Module 11 you will know exactly where the fiddliness comes from and how to manage it.
+
+You might be working with LLMs and keep reading about RLHF, reward models and GRPO. Module 12 covers those, and it will make much more sense after the robot.
+
+You need to be comfortable reading Python. You do not need calculus. Where a formula appears, it comes with numbers you can change.
+
+## Learning from answers, and learning from consequences
+
+Most machine learning you have seen is <KeyTerm definition="Learning from examples where the right answer is given. Show the model a photo labelled 'cat', and it learns to output 'cat' for similar photos.">supervised learning</KeyTerm>. You show the model an input and the right answer, thousands of times, and it learns to produce the answer.
+
+Reinforcement learning is different in two ways, and both matter.
+
+First, **nobody gives the right answer**. Moss presses "right" and hears "-1". Was "right" a good move? The number does not say. Maybe "up" would also have given -1. Maybe "right" was the first step of the best possible route. The reward grades the outcome, not the choice, and it never says what the better choice would have been.
+
+Second, **choices change the future**. A photo classifier sees the same photos no matter what it predicts. Moss does not. If it drives left, it sees a different part of the warehouse next. Its own decisions decide what data it gets to learn from. That single fact causes most of the difficulty, and most of the interesting ideas, in this course.
+
+| | Supervised learning | Reinforcement learning |
+|---|---|---|
+| What the learner gets | The right answer for each input | A number after each action |
+| Does the learner's output change its next input? | No | Yes |
+| Typical question | "What is in this photo?" | "What should I do next, to do well over time?" |
+| Main difficulty | Generalising to new inputs | Finding good behaviour by trying, without wrecking anything |
+
+## The five parts
+
+Every RL problem, from Moss to a language model, has the same five parts.
+
+<Diagram title="The agent–environment loop" caption="The loop runs once per step. Everything in this course is a way of using what comes back.">
+{`
+              action  a
+        ┌──────────────────────────┐
+        │                          ▼
+  ┌───────────┐              ┌──────────────┐
+  │   Agent   │              │ Environment  │
+  │   (Moss)  │              │ (warehouse)  │
+  └───────────┘              └──────────────┘
+        ▲                          │
+        └──────────────────────────┘
+          next state s′,  reward r
+`}
+</Diagram>
+
+- The <KeyTerm definition="The learner and decision-maker. It picks actions.">agent</KeyTerm> is Moss: the thing that decides.
+- The <KeyTerm definition="Everything outside the agent. It takes an action and returns what happened.">environment</KeyTerm> is the warehouse: everything the agent does not control.
+- The <KeyTerm definition="A description of the situation the agent is in, used to decide what to do.">state</KeyTerm> is what Moss knows about where it is. Here, a square on the grid, written as (row, column).
+- An <KeyTerm definition="One of the choices available to the agent at a step.">action</KeyTerm> is one of the four moves.
+- The <KeyTerm definition="A single number the environment returns after each step. The agent's goal is to collect as much of it as possible over time.">reward</KeyTerm> is the number that comes back. In Moss's warehouse every move costs -1, reaching the charger pays +10, and driving into the oil costs -10. Both the charger and the oil end the run.
+
+One full run from the start until it ends is an <KeyTerm definition="One run of the loop from a starting state until it ends: the goal is reached, something fails, or time runs out.">episode</KeyTerm>. The list of what happened along the way is a <KeyTerm definition="The record of one episode: state, action, reward, next state, step after step.">trajectory</KeyTerm>. The sum of the rewards in an episode is the <KeyTerm definition="The total reward collected over an episode. Module 3 adds discounting.">return</KeyTerm>.
+
+The agent's goal is not to get a big reward on the next step. It is to get a big return. That is why the -1 per move is there: it makes a shorter route worth more than a longer one, without anybody writing "go the short way" into the rules.
+
+## You be the agent
+
+Before writing any code, play the game yourself. Drive Moss to the charger and watch the trajectory fill up underneath.
+
+<GridPlayground />
+
+Three things are worth noticing.
+
+You had a huge advantage: you could see the whole board. Moss cannot. It knows only the square it is on and the numbers it has heard so far. Imagine playing with the board hidden, hearing "-1, -1, -1, -10", and being sent back to the start. That is Moss's first night.
+
+On the dry floor, the best route runs along row 3, right next to the oil, for a return of +4. Now switch to the slippery floor and try again. One move in five skids sideways. Hugging the oil suddenly looks less clever. The best behaviour depends on how the environment responds, not just on where the goal is. We will make this precise in Module 4.
+
+Finally, look at a single line of the trajectory. `a=right r=-1` says nothing about whether "right" was good. Only the end of the episode, and many episodes, can say that.
+
+## The same thing, in code
+
+Here is the warehouse as a tiny Python class, and an agent that presses random buttons. It needs only the standard library.
+
+<CodeFile filename="warehouse.py">
+
+```python
+import random
+
+ROWS, COLS = 5, 6
+START, CHARGER = (4, 0), (4, 5)
+SPILLS = {(4, 1), (4, 2), (4, 3), (4, 4)}
+SHELVES = {(1, 1), (1, 4)}
+MOVES = {"up": (-1, 0), "right": (0, 1), "down": (1, 0), "left": (0, -1)}
+
+
+class Warehouse:
+    """The environment. It knows the rules; the agent does not."""
+
+    def reset(self):
+        self.pos = START
+        return self.pos
+
+    def step(self, action):
+        dr, dc = MOVES[action]
+        r, c = self.pos[0] + dr, self.pos[1] + dc
+        if 0 <= r < ROWS and 0 <= c < COLS and (r, c) not in SHELVES:
+            self.pos = (r, c)  # walls and shelves leave Moss where it was
+        if self.pos == CHARGER:
+            return self.pos, 10, True
+        if self.pos in SPILLS:
+            return self.pos, -10, True
+        return self.pos, -1, False
+
+
+def run_episode(env, choose, max_steps=50):
+    state = env.reset()
+    trajectory = []
+    for _ in range(max_steps):
+        action = choose(state)
+        next_state, reward, done = env.step(action)
+        trajectory.append((state, action, reward, next_state))
+        state = next_state
+        if done:
+            break
+    return trajectory
+
+
+random.seed(0)
+env = Warehouse()
+random_agent = lambda state: random.choice(list(MOVES))
+
+returns = []
+for episode in range(1000):
+    trajectory = run_episode(env, random_agent)
+    returns.append(sum(r for _, _, r, _ in trajectory))
+
+reached = sum(1 for g in returns if g > 0)
+print(f"random agent: average return {sum(returns) / len(returns):.1f}")
+print(f"reached the charger with a positive return in {reached} of 1000 episodes")
+print("first episode:", run_episode(env, random_agent)[:3], "...")
+```
+
+</CodeFile>
+
+The random agent almost never does well. Most of its episodes end in the oil, a few minutes in. That is the starting point for every learning agent in this course: it begins knowing nothing, and it has to get from random button-pressing to the +4 route using only those numbers.
+
+Notice the shape of `run_episode`. Reset, then repeat: choose, step, record. Every RL library you will ever use, including the Gymnasium API in Module 10, has this same loop at its heart.
+
+## Where RL is used
+
+It helps to know where this pays off, so the robot does not feel like a toy.
+
+- **Games.** DeepMind's DQN learned to play dozens of Atari games from raw pixels (Mnih et al., 2015). AlphaGo combined RL, self-play and search to beat top professional Go players (Silver et al., 2016).
+- **Control.** Robot arms, locomotion, and the cooling of data centres have all been tuned with RL, usually in simulation first.
+- **Language models.** After pre-training, chat models are tuned with RL so that their answers match what people prefer, or so that they solve problems a checker can verify. That is Module 12.
+- **Recommendations and pricing**, often in the simpler bandit form you will meet in Module 2.
+
+It is also worth knowing where it does not pay off. If you already know the right answer for each input, supervised learning is cheaper and more reliable. Module 13 has a guide for deciding.
+
+## How the course connects
+
+Moss's warehouse stays with us for most of the course. Each module adds one idea, and each idea exists because the previous one ran into a wall.
+
+<Diagram title="The course, one idea at a time" caption="Each arrow is a problem the previous module could not solve">
+{`
+  01 the loop ──► 02 explore vs exploit ──► 03 return & discount ──► 04 planning (Bellman)
+                                                                          │ no map?
+                                                                          ▼
+  07 policy gradients ◄── too big for a table? ── 06 DQN ◄──────── 05 Q-learning
+          │
+          ▼
+  08 actor-critic & PPO ──► 09 reward design ──► 10 environments ──► 11 debugging
+                                                                          │
+                                                   13 putting it together ◄── 12 RL for LLMs
+`}
+</Diagram>
+
+<ChapterSummary>
+- Reinforcement learning learns from consequences: an agent acts, the environment answers with a new state and a reward.
+- The reward grades outcomes, not choices. It never says what the right action would have been.
+- The agent's actions change what it experiences next. This is the main thing that separates RL from supervised learning.
+- The goal is a large return, the sum of rewards over an episode, not a large reward on the next step. A small cost per step makes shorter routes worth more.
+- The reset, choose, step, record loop is the skeleton of every RL system.
+</ChapterSummary>
+
+<Checkpoint>
+1. Moss presses "right" and hears -1. Explain why that reward alone cannot tell Moss whether "right" was a good move.
+2. A spam filter is retrained every night on emails users marked as spam. Is that reinforcement learning? Use the "do outputs change future inputs" test in your answer.
+3. If the cost per move were 0 instead of -1, what would change about the best behaviour, and why?
+</Checkpoint>
