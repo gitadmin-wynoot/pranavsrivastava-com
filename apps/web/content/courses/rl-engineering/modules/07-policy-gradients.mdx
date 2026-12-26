@@ -1,0 +1,172 @@
+---
+title: "Policy Gradients: Learning the Behaviour Directly"
+summary: "Instead of learning values and reading behaviour off them, learn the behaviour itself. This module builds the policy gradient from one plain idea, shows why it is noisy, and uses ten seeded runs to show what a baseline does, ending with REINFORCE on CartPole."
+module: 7
+time: 16
+level: "Intermediate"
+status: "published"
+updatedAt: "2026-12-26"
+---
+
+<ChapterHeader number="7" title="Policy Gradients: Learning the Behaviour Directly" time="16" />
+
+<LearningObjectives>
+- Explain when learning a policy directly is better than learning values, with three concrete reasons
+- State the policy gradient idea in plain words: make actions that led to better-than-expected results more likely
+- Explain why REINFORCE is noisy, and how subtracting a baseline reduces the noise without changing what it learns on average
+- Define the advantage, and connect it to the actor-critic methods in the next module
+- Train a REINFORCE agent on CartPole with PyTorch
+</LearningObjectives>
+
+<Callout type="info">
+**Where you are.** [Module 6](/courses/rl-engineering/06-when-the-table-breaks) ended with a limit: DQN picks actions by taking a max over Q-values, so it cannot handle continuous actions. This module takes a different route. It also uses the discounted returns you computed backwards in [Module 3](/courses/rl-engineering/03-rewards-over-time), so keep those in mind.
+</Callout>
+
+Moss has a new arm. To pick a box off a shelf, it has to choose how far to extend, how hard to grip and at what angle, each a number on a dial, not one of four buttons. There is no "max over actions" when the actions are every possible setting of three dials.
+
+So we stop asking "what is each action worth?" and start asking a more direct question: "what should I do, and how should I change that to do better?"
+
+## Why learn the policy itself
+
+In a <KeyTerm definition="A method that represents the policy directly, as a function with parameters, and improves it by following the gradient of expected return.">policy gradient</KeyTerm> method, the network outputs the behaviour, not values. For discrete actions it outputs a probability for each action. For continuous actions it outputs, say, the mean and spread of a bell curve to sample from. Training adjusts the network so that the behaviour earns more return.
+
+Three reasons to do this:
+
+1. **Continuous actions are natural.** Output the parameters of a distribution and sample from it. No max needed.
+2. **Random behaviour can be the best behaviour.** In rock–paper–scissors, any fixed choice loses to an opponent who notices. A value method's greedy policy is always deterministic. A policy method can learn "a third each".
+3. **Small changes stay small.** In DQN, a tiny change in two Q-values can flip which action is the max, and the behaviour jumps. A policy method nudges probabilities, so behaviour changes smoothly. This matters a lot for stability, and the next module builds on it.
+
+## The idea, in one sentence
+
+The core of every policy gradient method is this:
+
+> **Make the actions that led to good results more likely, and the ones that led to bad results less likely, in proportion to how good or bad the results were.**
+
+In symbols, for each action taken in an episode, push its log-probability up by an amount proportional to the return that followed it:
+
+```
+change in θ  ∝  G_t × gradient of log π(a_t | s_t)
+```
+
+The term `gradient of log π(a | s)` is simply "the direction in weight space that makes this action more likely here". The return G_t scales the push. That is the <KeyTerm definition="The simplest policy gradient algorithm (Williams, 1992): run an episode, compute the return after each step, and push up the log-probability of each action in proportion to that return.">REINFORCE</KeyTerm> algorithm (Williams, 1992). It needs no model, no Q-table and no target network: just episodes, returns and a gradient.
+
+Why the log? It falls out of the maths when you take the gradient of an expected value. It also has a nice effect: dividing by the probability, which is what the log does to the gradient, means a rare action that worked well gets a bigger push than a common one. Otherwise, actions the policy already favours would get reinforced simply because they are tried more often.
+
+## The catch: it is very noisy
+
+Each episode gives one sample of how good the actions were. Returns vary a lot from episode to episode, partly because of the actions and partly because of luck. A gradient built from one noisy return per action is itself noisy, and a noisy gradient means slow, erratic learning.
+
+There is a subtler problem too. Suppose every return is positive, for example because the task pays +1 for every step the pole stays up. Then every action that was taken gets pushed up. The actions that happened to be tried first get pushed up first, become more likely, get tried more, and get pushed up more. Only the differences between returns carry real information, and they are buried under the shared positive part.
+
+## Seeing it: three routes, ten seeds
+
+To see this clearly, take the simplest possible case. Moss has three routes to the loading bay. Their true average rewards are 1.0, 2.0 and 1.5, each with random noise. The policy starts at a third each. Each line below is one training run with a different seed.
+
+<PolicyGradientLab />
+
+Start with "Add +10 to every reward" and "No baseline". Adding the same constant to every reward does not change which route is best. But it breaks REINFORCE. In our runs, four of the ten seeds locked onto a worse route and stayed there, because every route got pushed up every time it was tried, and early luck snowballed.
+
+Now switch on the baseline. All ten runs find the best route.
+
+## The baseline, and the advantage
+
+The fix is to compare each return with what you expected, instead of using it raw:
+
+```
+change in θ  ∝  (G_t − b(s_t)) × gradient of log π(a_t | s_t)
+```
+
+The <KeyTerm definition="A reference value subtracted from the return before it scales the policy gradient, usually an estimate of how good the state is. It reduces noise without changing the expected gradient.">baseline</KeyTerm> b can be anything that does not depend on the action taken. A running average of recent returns works, which is what the interactive uses. Now a result better than usual pushes its action up, a result worse than usual pushes it down, and a result exactly as expected does nothing. The +10 cancels out.
+
+Here is the important part: subtracting a baseline **does not change what the gradient points at on average**. It only removes noise. That is a mathematical result, and it is why baselines are used in essentially every policy gradient method.
+
+The best baseline is the value of the state, V(s): how much return you expected from here, before choosing an action. Then `G_t − V(s_t)` asks "was this action better or worse than my average behaviour here?" That quantity has a name, the <KeyTerm definition="A(s, a): how much better taking action a in state s turned out, compared with the expected value of the state. Positive means better than usual.">advantage</KeyTerm>, written A(s, a). It is the single most important quantity in modern policy-based RL. The next module adds a network that learns V(s), so the advantage can be estimated at every step.
+
+## REINFORCE on CartPole
+
+Here is REINFORCE on the same CartPole task DQN solved in Module 6. It uses a simple baseline that is common in practice: returns are normalised within each episode, subtracting their mean and dividing by their spread.
+
+<CodeFile filename="reinforce_cartpole.py">
+
+```python
+import gymnasium as gym
+import numpy as np
+import torch
+import torch.nn as nn
+
+SEED = 0
+torch.manual_seed(SEED)
+env = gym.make("CartPole-v1")
+policy = nn.Sequential(nn.Linear(4, 64), nn.Tanh(), nn.Linear(64, 2))  # outputs action preferences
+optimiser = torch.optim.Adam(policy.parameters(), lr=1e-2)
+GAMMA = 0.99
+
+
+def returns_to_go(rewards):
+    out, future = [], 0.0
+    for r in reversed(rewards):
+        future = r + GAMMA * future
+        out.append(future)
+    return torch.tensor(out[::-1])
+
+
+recent = []
+for episode in range(1, 501):
+    obs, _ = env.reset(seed=SEED + episode)
+    log_probs, rewards, done = [], [], False
+    while not done:
+        dist = torch.distributions.Categorical(logits=policy(torch.as_tensor(obs, dtype=torch.float32)))
+        action = dist.sample()
+        obs, reward, terminated, truncated, _ = env.step(int(action))
+        log_probs.append(dist.log_prob(action))
+        rewards.append(reward)
+        done = terminated or truncated
+
+    G = returns_to_go(rewards)
+    advantage = (G - G.mean()) / (G.std() + 1e-8)  # a simple baseline: compare with this episode's average
+    loss = -(torch.stack(log_probs) * advantage).sum()
+    optimiser.zero_grad()
+    loss.backward()
+    optimiser.step()
+
+    recent.append(sum(rewards))
+    if episode % 50 == 0:
+        print(f"episode {episode}: average return of the last 50 episodes {np.mean(recent[-50:]):6.1f}")
+```
+
+</CodeFile>
+
+Look at how little there is. Sample an action from the policy's distribution, remember its log-probability, play until the episode ends, compute returns backwards, and take one gradient step on `-(log_prob × advantage)`. The minus sign is there because optimisers minimise, and we want to maximise.
+
+Run it with a few seeds by changing `SEED`. When we did, the average return over the last 50 episodes after 500 episodes was about 115, 280 and 460 for seeds 0, 1 and 2. All three learned, and all three were still noisy, going up and down between checkpoints. That spread is the variance problem in a real task. A single return per episode is a noisy teacher.
+
+<Callout type="note">
+Per-episode normalisation, used here, is not a true baseline in the strict mathematical sense, because it depends on the episode's own returns. It is still widely used because it is simple and keeps the scale of updates steady. The proper fix is a learned value function, which is the next module.
+</Callout>
+
+## Comparing the two families
+
+| | Value-based (DQN) | Policy-based (REINFORCE) |
+|---|---|---|
+| Learns | Q(s, a) | π(a given s) directly |
+| Picks actions by | Taking the max over Q | Sampling from the policy |
+| Continuous actions | No | Yes |
+| Can learn random behaviour | No (greedy is deterministic) | Yes |
+| Uses old data | Yes, via a replay buffer (off-policy) | No, needs fresh episodes from the current policy (on-policy) |
+| Main weakness | Instability (the deadly triad) | High variance, sample-hungry |
+
+Each family's weakness is the other's strength. The next module combines them.
+
+<ChapterSummary>
+- Policy gradient methods learn the behaviour directly. They handle continuous actions, can learn random behaviour, and change behaviour smoothly.
+- The core idea: increase the log-probability of each action in proportion to how good the result that followed was.
+- REINFORCE uses the full return as that measure. It is unbiased but very noisy, and when all rewards share a large positive part, early luck can snowball.
+- Subtracting a baseline that does not depend on the action removes noise without changing the expected gradient. With the state value as the baseline, the scaling term becomes the advantage, A(s, a).
+- Policy gradients are on-policy: each update needs fresh data from the current policy.
+</ChapterSummary>
+
+<Checkpoint>
+1. Adding +10 to every reward does not change which route is best. Explain why it still made REINFORCE lock onto worse routes without a baseline.
+2. A teammate says "a baseline biases the gradient, so we should not use one". Correct them in one or two sentences.
+3. An action in a state had an advantage of -2. What will the policy gradient update do to that action's probability in that state, and why?
+</Checkpoint>

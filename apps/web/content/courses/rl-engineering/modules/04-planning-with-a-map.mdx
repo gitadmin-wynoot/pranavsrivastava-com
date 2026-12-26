@@ -1,0 +1,199 @@
+---
+title: "Planning with a Map: MDPs and the Bellman Equation"
+summary: "If you know the rules of the world, you can work out the best behaviour without trying anything. This module defines Markov decision processes, policies and value functions, derives the Bellman equation from the backwards return, and runs value iteration on Moss's warehouse."
+module: 4
+time: 16
+level: "Intermediate"
+status: "published"
+updatedAt: "2026-12-26"
+---
+
+<ChapterHeader number="4" title="Planning with a Map: MDPs and the Bellman Equation" time="16" />
+
+<LearningObjectives>
+- Describe a problem as a Markov decision process: states, actions, transition probabilities, rewards and γ
+- Explain the difference between a policy, a state value V(s) and an action value Q(s, a)
+- Write the Bellman optimality equation in words and use it to update one value by hand
+- Run value iteration, and explain why a slippery floor changes the best route
+</LearningObjectives>
+
+<Callout type="info">
+**Where you are.** [Module 3](/courses/rl-engineering/03-rewards-over-time) defined the discounted return and showed that it can be computed backwards. This module turns that backwards step into a way to plan. We cheat a little: we assume we know the rules of the warehouse exactly. [Module 5](/courses/rl-engineering/05-q-learning) takes that knowledge away.
+</Callout>
+
+The warehouse team has a floor plan. They know where the shelves are, where the oil is, how often Moss's wheels skid. If you know all that, do you need trial and error at all?
+
+No. With a complete map of the rules you can sit at a desk and work out the best move from every square, before Moss turns a wheel. This is called planning, and it is worth learning even though real problems rarely hand you the map. The method you are about to see is the skeleton that Q-learning, DQN and PPO all hang on.
+
+## Writing the world down: the MDP
+
+A <KeyTerm definition="Markov decision process: a formal description of a sequential decision problem as states, actions, transition probabilities, rewards and a discount factor.">Markov decision process</KeyTerm> (MDP) is a complete description of an RL problem. It has five pieces:
+
+| Piece | Moss's warehouse |
+|---|---|
+| States S | The 28 squares Moss can stand on (30 minus two shelves) |
+| Actions A | up, right, down, left |
+| Transitions P(s′ given s, a) | With probability 1 − skid, go where told. Otherwise skid to one side or the other, half each |
+| Rewards R | -1 per move, +10 for the charger, -10 for the oil |
+| Discount γ | For example 0.95 |
+
+The word "Markov" carries one important assumption: **the state tells you everything that matters about the future**. Where Moss goes next depends only on where it is now and what it does, not on how it got there. If the past matters, say the floor gets more slippery the longer Moss has been driving, then "the square" is not a good enough state, and you need to add "time driving" to it.
+
+This assumption is one you will check in real projects. In Module 10 you will see what happens when the state hides something that matters, such as the time left in an episode.
+
+## Policies and values
+
+A <KeyTerm definition="The agent's behaviour: a rule that says which action to take (or with what probabilities) in each state. Written π.">policy</KeyTerm>, written π (pi), is Moss's behaviour: in each state, which move to make. It can be a fixed choice per square, or a set of probabilities.
+
+To compare policies, we ask how much return each one earns. Two kinds of value help:
+
+- The <KeyTerm definition="V(s): the expected discounted return starting from state s and following the policy from then on.">state value</KeyTerm> V(s) is the return Moss can expect starting from square s and then behaving well.
+- The <KeyTerm definition="Q(s, a): the expected discounted return from taking action a in state s, then behaving well afterwards.">action value</KeyTerm> Q(s, a) is the return from square s if Moss first makes move a, and then behaves well.
+
+They are close cousins. V(s) is the Q(s, a) of the best move: `V(s) = max over a of Q(s, a)`. And once you know Q, picking the best move is trivial: take the action with the biggest Q. That is why so much of RL is about estimating values. Good values give you a good policy for free.
+
+## The Bellman equation
+
+In Module 3 you saw that the return from now equals the reward now plus γ times the return from the next step. Take the expected value of both sides, choose the best action, and you get the <KeyTerm definition="Richard Bellman's recursive definition of optimal value: the value of a state is the best, over actions, of the expected immediate reward plus γ times the value of the next state.">Bellman optimality equation</KeyTerm>:
+
+```
+V(s) = max over actions a of  Σ over next squares s′ of  P(s′ | s, a) × [ R + γ · V(s′) ]
+```
+
+In words: **the value of a square is the best you can do from it: the reward for your next move, plus the discounted value of wherever you end up, averaged over the ways the move might go.**
+
+Try one by hand. Say γ = 0.9, the floor is dry, and Moss is on the square directly above the charger, at row 3, column 5. Moving down reaches the charger: reward +10, and the episode ends, so there is no future value. Every other move costs -1 and leaves Moss further away. So V(row 3, col 5) = 10.
+
+One square to the left, at row 3, column 4: moving right costs -1 and lands on the square we just valued at 10. So its value is -1 + 0.9 × 10 = 8. Value has flowed backwards one square. Do this for every square, again and again, and it flows all the way back to the start.
+
+## Value iteration
+
+<KeyTerm definition="Start with all values at zero, then repeatedly apply the Bellman equation to every state until the values stop changing.">Value iteration</KeyTerm> is exactly that:
+
+1. Set every V(s) to 0.
+2. For every square, recompute V(s) from the Bellman equation, using the current values of its neighbours.
+3. Repeat until no value changes by more than a tiny amount.
+
+Each pass over all the squares is a sweep. Press "One sweep" a few times and watch the value spread outward from the charger, one square per sweep, like ink in water. Then press "Sweep until it settles".
+
+<ValueIterationGrid />
+
+On a dry floor, the settled route runs straight along row 3, right beside the oil. Seven moves, the shortest possible. Nothing can go wrong, so hugging the oil costs nothing.
+
+Now set the skid chance to 20% and solve again. The values near the oil drop, because from those squares a skid can tip Moss into a -10. The route changes: it goes up, takes one step along row 3, then climbs to row 2 and runs along there instead, nine moves in total. Two extra moves, a certain cost of -2, buy distance from a risk that would cost much more.
+
+Nobody wrote "stay away from the oil when the floor is wet". It fell out of the Bellman equation, because the equation averages over what might happen. That is what an MDP buys you: given the rules and the rewards, the best behaviour is worked out for you, including behaviour you did not think to ask for.
+
+## Value iteration in Python
+
+This is the same algorithm as the interactive, in plain Python. It prints the settled values and the best move on every square.
+
+<CodeFile filename="value_iteration.py">
+
+```python
+ROWS, COLS = 5, 6
+START, CHARGER = (4, 0), (4, 5)
+SPILLS = {(4, 1), (4, 2), (4, 3), (4, 4)}
+SHELVES = {(1, 1), (1, 4)}
+MOVES = [(-1, 0), (0, 1), (1, 0), (0, -1)]  # up, right, down, left
+ARROWS = "↑→↓←"
+
+
+def move(state, a):
+    r, c = state[0] + MOVES[a][0], state[1] + MOVES[a][1]
+    if 0 <= r < ROWS and 0 <= c < COLS and (r, c) not in SHELVES:
+        return (r, c)
+    return state
+
+
+def transitions(state, a, skid):
+    """List of (probability, next_state, reward, done)."""
+    outcomes = {}
+    for direction, p in [(a, 1 - skid), ((a + 1) % 4, skid / 2), ((a + 3) % 4, skid / 2)]:
+        if p > 0:
+            nxt = move(state, direction)
+            outcomes[nxt] = outcomes.get(nxt, 0) + p
+    result = []
+    for nxt, p in outcomes.items():
+        if nxt == CHARGER:
+            result.append((p, nxt, 10, True))
+        elif nxt in SPILLS:
+            result.append((p, nxt, -10, True))
+        else:
+            result.append((p, nxt, -1, False))
+    return result
+
+
+def q_values(V, state, gamma, skid):
+    return [
+        sum(p * (r + (0 if done else gamma * V[nxt])) for p, nxt, r, done in transitions(state, a, skid))
+        for a in range(4)
+    ]
+
+
+def value_iteration(gamma=0.95, skid=0.0, tol=1e-6):
+    squares = [(r, c) for r in range(ROWS) for c in range(COLS)
+               if (r, c) not in SHELVES and (r, c) not in SPILLS and (r, c) != CHARGER]
+    V = {(r, c): 0.0 for r in range(ROWS) for c in range(COLS)}
+    sweeps = 0
+    while True:
+        sweeps += 1
+        delta = 0.0
+        new_V = dict(V)
+        for s in squares:
+            new_V[s] = max(q_values(V, s, gamma, skid))
+            delta = max(delta, abs(new_V[s] - V[s]))
+        V = new_V
+        if delta < tol:
+            return V, sweeps
+
+
+for skid in [0.0, 0.2]:
+    V, sweeps = value_iteration(skid=skid)
+    print(f"\nskid={skid:.0%}: settled after {sweeps} sweeps")
+    for r in range(ROWS):
+        row = []
+        for c in range(COLS):
+            s = (r, c)
+            if s in SHELVES:
+                row.append(" shelf ")
+            elif s in SPILLS:
+                row.append("  oil  ")
+            elif s == CHARGER:
+                row.append("charger")
+            else:
+                best = max(range(4), key=lambda a: q_values(V, s, 0.95, skid)[a])
+                row.append(f"{V[s]:5.1f} {ARROWS[best]}")
+        print(" ".join(row))
+```
+
+</CodeFile>
+
+## Policy iteration, briefly
+
+There is a second classic planning method. <KeyTerm definition="Alternate between evaluating the current policy (computing its values) and improving it (making it greedy with respect to those values) until the policy stops changing.">Policy iteration</KeyTerm> starts with any policy, computes its values exactly, then makes the policy greedy with respect to those values, and repeats. It usually needs fewer rounds than value iteration, but each round is more work.
+
+The pattern inside it, **evaluate, then improve**, is worth remembering. Actor-critic methods in Module 8 are a learned, approximate version of the same loop: a critic evaluates, an actor improves.
+
+## Why we cannot stop here
+
+Value iteration needs two things real problems rarely give you:
+
+- **The transition probabilities.** You need to know exactly how the world responds to every action. For a warehouse floor plan, maybe. For a robot arm gripping a soft object, a stock market or a person typing into a chatbot, no.
+- **A sweep over every state.** Fine for 28 squares. Hopeless for a camera image, where the number of possible states is larger than the number of atoms in the universe, as you will see in Module 6.
+
+The next module removes the first requirement. Moss gets no floor plan, only experience. Module 6 removes the second.
+
+<ChapterSummary>
+- An MDP describes a problem completely: states, actions, transition probabilities, rewards and γ. "Markov" means the current state is enough to predict the future.
+- A policy is behaviour. V(s) is the return from a state under good behaviour. Q(s, a) is the return from taking a first and behaving well after. The best action is the one with the largest Q.
+- The Bellman optimality equation: the value of a state is the best expected reward now plus γ times the value of where you end up.
+- Value iteration applies that equation to every state, again and again, until values stop changing. Value spreads backwards from rewards, one step per sweep.
+- With uncertainty in the transitions, the best plan can trade a longer route for less risk, without anyone asking for it.
+</ChapterSummary>
+
+<Checkpoint>
+1. With γ = 0.9 on a dry floor, compute the value of the square two to the left of the one above the charger (row 3, column 3). Show the two steps.
+2. Why does the best route move away from the oil when the skid chance is 20%, even though it is longer? Answer in terms of the Bellman equation's average.
+3. Name the two things value iteration needs that a real robot arm project probably cannot provide.
+</Checkpoint>

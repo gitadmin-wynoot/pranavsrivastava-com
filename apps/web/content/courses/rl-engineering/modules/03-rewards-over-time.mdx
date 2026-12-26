@@ -1,0 +1,131 @@
+---
+title: "Rewards over Time: Returns and Discounting"
+summary: "Back to the grid, where choices now have consequences later. This module defines the discounted return, shows what the discount factor γ really controls, and introduces the credit assignment problem that the rest of the course solves."
+module: 3
+time: 12
+level: "Beginner"
+status: "published"
+updatedAt: "2026-12-26"
+---
+
+<ChapterHeader number="3" title="Rewards over Time: Returns and Discounting" time="12" />
+
+<LearningObjectives>
+- Compute the discounted return of a trajectory by hand and in code
+- Explain what the discount factor γ controls, and estimate an agent's effective horizon from it
+- Predict how changing γ changes what an agent prefers
+- Describe the credit assignment problem, and why it makes RL harder than bandits
+</LearningObjectives>
+
+<Callout type="info">
+**Where you are.** [Module 2](/courses/rl-engineering/02-explore-or-exploit) had no future: each choice was scored at once and the next situation was always the same. Now we return to the grid from [Module 1](/courses/rl-engineering/01-learning-from-consequences), where today's move decides tomorrow's options. This module is about how to add up rewards that arrive over time.
+</Callout>
+
+Moss has a choice. Two squares away there is a small top-up pad that gives a quick +3. Twelve squares away is the main charger, worth +10. Which should it go for?
+
+The honest answer is "it depends on how much Moss cares about later". A robot with a nearly flat battery should take the top-up. A robot planning a long shift should go for the main charger. The maths of RL makes that "how much do you care about later" into one number.
+
+## The return, properly
+
+In Module 1 the return was the plain sum of rewards in an episode. That works for short episodes that always end. It breaks in two places.
+
+Some tasks never end. A robot that runs the warehouse every night has no last step. Add up its rewards forever and the sum is infinite, and you cannot compare two infinities.
+
+And even when tasks end, a reward now is usually worth more than the same reward much later. Later is less certain: the battery might die, the shift might be cut, the world might change.
+
+So RL uses the <KeyTerm definition="The sum of future rewards, each multiplied by γ raised to how many steps away it is: G = r₁ + γ·r₂ + γ²·r₃ + ...">discounted return</KeyTerm>:
+
+```
+G = r₁ + γ·r₂ + γ²·r₃ + γ³·r₄ + ...
+```
+
+The <KeyTerm definition="A number between 0 and 1 (written γ, gamma) that sets how much a reward one step later is worth compared with the same reward now.">discount factor</KeyTerm> γ (gamma) is between 0 and 1. A reward k steps from now is multiplied by γᵏ. With γ = 0.9, a reward one step away counts 0.9, two steps away 0.81, ten steps away about 0.35.
+
+As long as γ is below 1 and rewards are bounded, the sum stays finite even if it goes on forever. That solves the first problem. The second is solved by choosing γ.
+
+## What γ really controls
+
+Drag γ and watch the bars. Each bar shows how much a reward that many steps ahead counts today. Then watch which charger Moss picks.
+
+<DiscountDial />
+
+At γ = 0.9, the top-up is worth 3 × 0.81 = 2.43 and the main charger 10 × 0.28 = 2.82. Moss goes for the main charger, but only just. Drop γ to 0.85 and it switches to the top-up. Raise it to 0.95 and the main charger wins easily.
+
+A useful rule of thumb: the agent's <KeyTerm definition="Roughly how many steps ahead the agent effectively cares about. About 1 / (1 − γ).">effective horizon</KeyTerm> is about `1 / (1 − γ)` steps. γ = 0.9 means about 10 steps, γ = 0.99 about 100, γ = 0.999 about 1,000. Rewards much further away than that barely register.
+
+This makes choosing γ an engineering decision, not a detail:
+
+- If your task needs planning 200 steps ahead, γ = 0.9 will never learn it. The reward at the end is invisible.
+- A larger γ makes learning harder, because the agent has to account for more of the future, and the estimates get noisier. Most deep RL libraries default to γ = 0.99 as a compromise.
+
+<Callout type="warning">
+γ changes **what is best**, not just how fast learning goes. Two agents with different γ, trained perfectly on the same environment, can learn different behaviour, as the dial shows. When you compare results, compare runs with the same γ.
+</Callout>
+
+## Computing returns backwards
+
+There is a neat trick for computing the return at every step of a trajectory. The return from step t is the reward at t plus γ times the return from step t + 1:
+
+```
+G_t = r_t + γ · G_(t+1)
+```
+
+So you can start at the end, where the return is just the last reward, and walk backwards. This one line is the seed of the Bellman equation in the next module.
+
+<CodeFile filename="returns.py">
+
+```python
+def discounted_returns(rewards, gamma):
+    """Return G_t for every step t, computed from the end backwards."""
+    returns = [0.0] * len(rewards)
+    future = 0.0
+    for t in reversed(range(len(rewards))):
+        future = rewards[t] + gamma * future
+        returns[t] = future
+    return returns
+
+
+# Moss's best route on a dry floor: six moves at -1, then the charger at +10.
+route = [-1, -1, -1, -1, -1, -1, 10]
+
+for gamma in [1.0, 0.99, 0.9, 0.5]:
+    g = discounted_returns(route, gamma)
+    print(f"gamma={gamma:<4}  return from the start {g[0]:6.2f}   from the last step {g[-1]:.0f}")
+
+# The top-up versus the main charger, ignoring step costs.
+# A reward k steps from now sits at index k, so it is multiplied by gamma ** k.
+for gamma in [0.85, 0.9, 0.95]:
+    top_up = discounted_returns([0, 0, 3], gamma)[0]
+    main = discounted_returns([0] * 12 + [10], gamma)[0]
+    print(f"gamma={gamma}: top-up {top_up:.2f}, main charger {main:.2f}")
+```
+
+</CodeFile>
+
+With γ = 1 the route is worth exactly +4, as in Module 1. With γ = 0.5 it is worth less than zero: the agent cares so little about step seven that the charger barely counts, and the six step costs dominate.
+
+## The real difficulty: who gets the credit?
+
+Moss reaches the charger after seven moves and collects +10. Which of those seven moves deserves the credit?
+
+The last one, obviously, drove onto the charger. But the first move, going up off the bottom row instead of right into the oil, mattered at least as much. In a bandit this question never arises: each reward belongs to the one choice that caused it. With states, a reward can be the result of a decision made many steps earlier.
+
+This is the <KeyTerm definition="Working out which earlier actions were responsible for a reward that arrived later.">credit assignment problem</KeyTerm>, and it is the reason RL needs more than averaging. Think of a chess game won on move 60 because of a quiet pawn move on move 12. Every method in the rest of this course is, at heart, a way of passing credit backwards from rewards to the decisions that earned them.
+
+- **Module 4** passes value backwards using a map of the rules.
+- **Module 5** passes it backwards one step at a time, from experience.
+- **Modules 7 and 8** pass it to whole sequences of actions, using the returns you just computed.
+
+<ChapterSummary>
+- The discounted return weights a reward k steps ahead by γᵏ. It stays finite for tasks that never end, and it expresses a preference for sooner rewards.
+- The effective horizon is roughly 1 / (1 − γ) steps. Rewards beyond it barely count.
+- γ changes what the best behaviour is, not only how fast learning goes. Choose it to match how far ahead the task needs to plan.
+- Returns can be computed backwards: G_t = r_t + γ · G_(t+1).
+- The credit assignment problem, deciding which earlier actions earned a later reward, is what separates RL from bandits.
+</ChapterSummary>
+
+<Checkpoint>
+1. Compute the discounted return of the rewards [-1, -1, 10] with γ = 0.9. Then compute it again with γ = 0.5 and explain the difference in one sentence.
+2. A task has its only reward 300 steps after the start. Roughly what γ would you need for that reward to matter, and what cost does that choice bring?
+3. Moss reaches the charger after seven moves. Explain why "give all the credit to the last move" would teach it the wrong thing.
+</Checkpoint>

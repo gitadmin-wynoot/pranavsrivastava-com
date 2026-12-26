@@ -1,0 +1,37 @@
+{
+  "course_id": "rl-engineering",
+  "title": "Reinforcement Learning Engineering",
+  "summary": "Learn reinforcement learning by watching it work. One small warehouse robot takes you from trial and error to bandits, Bellman, Q-learning, DQN, policy gradients and PPO, then through the engineering that decides whether RL works in practice: reward design, environments, debugging across seeds, and RL for language models (RLHF and GRPO). Every idea comes with an interactive that really trains, and code you can run.",
+  "level": "Intermediate",
+  "track": "ai-foundations",
+  "order": 18,
+  "status": "published",
+  "version": "1.0.0",
+  "last_reviewed": "2026-12-26",
+  "tags": [
+    "Reinforcement Learning",
+    "Q-learning",
+    "DQN",
+    "Policy Gradients",
+    "PPO",
+    "Reward Design",
+    "Gymnasium",
+    "RLHF",
+    "GRPO"
+  ],
+  "modules": [
+    { "id": "01-learning-from-consequences", "title": "Learning from Consequences", "time_minutes": 14, "level": "Beginner", "status": "published", "last_updated": "2026-12-26" },
+    { "id": "02-explore-or-exploit", "title": "Explore or Exploit: Four Charging Docks", "time_minutes": 14, "level": "Beginner", "status": "published", "last_updated": "2026-12-26" },
+    { "id": "03-rewards-over-time", "title": "Rewards over Time: Returns and Discounting", "time_minutes": 12, "level": "Beginner", "status": "published", "last_updated": "2026-12-26" },
+    { "id": "04-planning-with-a-map", "title": "Planning with a Map: MDPs and the Bellman Equation", "time_minutes": 16, "level": "Intermediate", "status": "published", "last_updated": "2026-12-26" },
+    { "id": "05-q-learning", "title": "Q-learning: Learning without a Map", "time_minutes": 18, "level": "Intermediate", "status": "published", "last_updated": "2026-12-26" },
+    { "id": "06-when-the-table-breaks", "title": "When the Table Breaks: Deep Q-Networks", "time_minutes": 18, "level": "Intermediate", "status": "published", "last_updated": "2026-12-26" },
+    { "id": "07-policy-gradients", "title": "Policy Gradients: Learning the Behaviour Directly", "time_minutes": 16, "level": "Intermediate", "status": "published", "last_updated": "2026-12-26" },
+    { "id": "08-actor-critic-and-ppo", "title": "Actor-Critic and PPO", "time_minutes": 16, "level": "Intermediate", "status": "published", "last_updated": "2026-12-26" },
+    { "id": "09-reward-design", "title": "Reward Design and Reward Hacking", "time_minutes": 14, "level": "Intermediate", "status": "published", "last_updated": "2026-12-26" },
+    { "id": "10-building-environments", "title": "Building Environments and Training Loops", "time_minutes": 18, "level": "Intermediate", "status": "published", "last_updated": "2026-12-26" },
+    { "id": "11-debugging-and-evaluating", "title": "Debugging and Evaluating RL", "time_minutes": 16, "level": "Intermediate", "status": "published", "last_updated": "2026-12-26" },
+    { "id": "12-rl-for-language-models", "title": "RL for Language Models: RLHF, DPO and GRPO", "time_minutes": 18, "level": "Advanced", "status": "published", "last_updated": "2026-12-26" },
+    { "id": "13-putting-it-together", "title": "Putting It Together: When to Use RL, and How to Ship It", "time_minutes": 14, "level": "Intermediate", "status": "published", "last_updated": "2026-12-26" }
+  ]
+}

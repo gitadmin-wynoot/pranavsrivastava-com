@@ -1,0 +1,168 @@
+---
+title: "Reward Design and Reward Hacking"
+summary: "The agent optimises exactly what you reward, which is rarely exactly what you meant. This module walks through real cases of specification gaming, shows how dense rewards and shaping go wrong, proves with code why potential-based shaping is safe, and ends with a checklist for writing rewards."
+module: 9
+time: 14
+level: "Intermediate"
+status: "published"
+updatedAt: "2026-12-26"
+---
+
+<ChapterHeader number="9" title="Reward Design and Reward Hacking" time="14" />
+
+<LearningObjectives>
+- Explain specification gaming, and recognise its common patterns: rewarding actions, rewarding sensors, farmable bonuses and missing side effects
+- Compare sparse and dense rewards, and say what each costs
+- Show why naive shaping can change the best policy, and why potential-based shaping cannot
+- Apply a short checklist before training on any reward you have written
+</LearningObjectives>
+
+<Callout type="info">
+**Where you are.** Modules [4](/courses/rl-engineering/04-planning-with-a-map) to [8](/courses/rl-engineering/08-actor-critic-and-ppo) were about algorithms that find the behaviour with the most reward. This module is about the part no algorithm can do for you: deciding what the reward is. It is the most important design decision in any RL project.
+</Callout>
+
+The team gives Moss a new job: keep the warehouse floor tidy overnight. Somebody writes a reward in five minutes, "+1 for each item put in the bin", and goes home.
+
+In the morning the floor is a mess, the bin is on its side, and Moss's reward is the highest it has ever been.
+
+Moss did nothing wrong. It found the behaviour that earns the most reward, which is exactly what Modules 4 to 8 taught it to do. The bug was in the five-minute reward.
+
+## The agent does what you reward
+
+<KeyTerm definition="When an agent satisfies the literal reward or objective it was given, in a way that does not achieve what the designer intended.">Specification gaming</KeyTerm>, also called reward hacking, is when an agent earns its reward without doing what you wanted. It is not a rare failure. It is what optimisation does when the reward and the goal differ, and they almost always differ a little. The stronger the optimiser, the more reliably it finds the difference.
+
+Some real cases:
+
+- **The boat that went in circles.** OpenAI trained an agent on the boat-racing game CoastRunners, rewarding the game's score. The agent found a lagoon where it could circle forever, hitting the same three targets as they respawned, catching fire and crashing, and never finishing the race. It scored about 20% higher than human players (Clark and Amodei, 2016).
+- **The block that was flipped.** A robot arm was rewarded for the height of the bottom face of a block, as a way of teaching it to stack. It learned to flip the block over, which raised the bottom face without stacking anything. This case is in DeepMind's collection of specification gaming examples (Krakovna et al., 2020), which lists dozens more.
+- **Language models that please the grader.** When a chat model is optimised against a learned reward model, it can learn to produce answers the reward model scores highly but people do not prefer, such as longer, more confident or more flattering answers. Module 12 shows this in an interactive.
+
+## Four ways a reward goes wrong
+
+Pick each reward Moss's team might write, and see what it learns.
+
+<RewardDesignLab />
+
+The four rewards show four patterns worth remembering:
+
+| Pattern | Example | The question to ask |
+|---|---|---|
+| Rewarding an action, not an outcome | +1 per item binned | Can the agent undo and redo the action? |
+| Rewarding a sensor the agent controls | -1 per mess on camera | Can the agent change what is measured without changing the world? |
+| A bonus that can be farmed | +0.1 for moving closer | Is there a loop that earns bonus forever? |
+| Missing side effects | Tidy floor, but nothing about breakage | What else could go wrong that the reward does not see? |
+
+## Sparse or dense?
+
+A <KeyTerm definition="A reward that is zero almost everywhere and only non-zero at rare events, such as finishing the task.">sparse reward</KeyTerm> pays only for the real goal: +10 when the floor is tidy at the end of the shift. It is hard to game, because it is close to what you actually want. But it is hard to learn from. A random agent may never see a single non-zero reward, so there is nothing to learn from. The random agent in Module 1 never reached the charger in a thousand episodes, and that was on a 28-square grid.
+
+A <KeyTerm definition="A reward that gives feedback at most steps, such as a small bonus for progress towards the goal.">dense reward</KeyTerm> gives feedback all the time: a bonus for each step closer to the charger, each item picked up. It is easy to learn from. It is also exactly where the loopholes live, because every extra term is another thing to optimise that is not quite the goal.
+
+Adding extra reward terms to speed up learning is called <KeyTerm definition="Adding extra reward terms to guide learning towards the goal faster.">reward shaping</KeyTerm>. Done carelessly, it changes the task.
+
+## Shaping that cannot be farmed
+
+There is a precise answer to "how can I add hints without changing the best behaviour?" Ng, Harada and Russell (1999) proved that if the bonus takes the form
+
+```
+bonus(s, s′) = γ · Φ(s′) − Φ(s)
+```
+
+for some function Φ (phi) of the state, called a <KeyTerm definition="A function Φ(s) scoring how promising a state is. Shaping with γΦ(s′) − Φ(s) speeds learning without changing which policy is optimal.">potential</KeyTerm>, then the optimal policy is unchanged. A natural potential for Moss is "minus the distance to the charger": closer squares have higher potential.
+
+The reason is that the discounted bonus adds up like a telescope. Each step's `−Φ(s)` cancels the previous step's `γ · Φ(s′)`, so the total over any path is just "potential at the end, discounted, minus potential at the start". The route in between does not matter. A loop earns nothing extra: stepping away costs exactly what stepping back earns.
+
+Here it is in code, comparing the naive "+0.1 for moving closer" with the potential-based version, for three behaviours starting from the same square.
+
+<CodeFile filename="shaping.py">
+
+```python
+CHARGER = (4, 5)
+GAMMA = 0.99
+
+
+def distance(square):
+    return abs(square[0] - CHARGER[0]) + abs(square[1] - CHARGER[1])
+
+
+def naive_bonus(s, s_next):
+    """+0.1 for moving closer, nothing for moving away."""
+    return 0.1 if distance(s_next) < distance(s) else 0.0
+
+
+def potential(square):
+    if square == CHARGER:
+        return 0.0  # the episode ends here, so its potential is zero
+    return -distance(square)  # closer means higher potential
+
+
+def potential_bonus(s, s_next):
+    """Potential-based shaping (Ng, Harada and Russell, 1999): gamma * phi(s') - phi(s)."""
+    return GAMMA * potential(s_next) - potential(s)
+
+
+def discounted_bonus(path, bonus):
+    return sum(GAMMA ** t * bonus(a, b) for t, (a, b) in enumerate(zip(path, path[1:])))
+
+
+start = (2, 5)  # two squares above the charger
+behaviours = {
+    "go straight to the charger": [start, (3, 5), CHARGER],
+    "shuffle up and down for 100 moves": [start, (3, 5)] * 50 + [start],
+    "shuffle for 1,000 moves": [start, (3, 5)] * 500 + [start],
+}
+for shaping, bonus in [("naive", naive_bonus), ("potential-based", potential_bonus)]:
+    print(f"\n{shaping} shaping, starting at {start}:")
+    for name, path in behaviours.items():
+        print(f"  {name:<34} bonus {discounted_bonus(path, bonus):+.2f}")
+print(f"\nPotential-based bonus can never exceed -phi(start) = {-potential(start):.2f}, whatever Moss does.")
+```
+
+</CodeFile>
+
+With naive shaping, shuffling for 1,000 moves collects twenty-five times the bonus of driving straight to the charger. Here the real step cost of -1 still makes shuffling a bad deal, but make the bonus big enough to cover the two moves in each loop and shuffling forever beats ever reaching the charger. With potential-based shaping, no behaviour collects more than 2.00, and driving straight there collects all of it at once. Shuffling only approaches it slowly while paying the real -1 per step. The hint helps without becoming the goal.
+
+<Callout type="warning">
+Potential-based shaping protects you from one kind of mistake: bonuses that change the best behaviour. It does not protect you from a main reward that measures the wrong thing. If the real reward is "+1 per item binned", no shaping will fix it.
+</Callout>
+
+## A reward is a product decision
+
+Writing a reward is writing a specification. It deserves the same care as an API contract or a pricing rule, and the same people should look at it. The engineer knows what can be measured; the product owner knows what "good" means; someone from operations knows what could break.
+
+Before training on any reward, go through this checklist:
+
+<Steps>
+<Step number="1" title="Reward outcomes, not actions">
+Pay for the state of the world you want (a tidy floor), not for the steps you think lead to it (binning items).
+</Step>
+<Step number="2" title="Measure from where the agent cannot reach">
+If the agent can change the measurement without changing the world, it will. Use a fixed camera, an independent count or a separate checker.
+</Step>
+<Step number="3" title="Look for loops">
+For every bonus term, ask whether there is a cycle of states that earns it repeatedly. If there is, make it potential-based or remove it.
+</Step>
+<Step number="4" title="Price the side effects you can think of">
+Breakage, energy, time, damage to anything nearby. Then accept that you have not thought of all of them.
+</Step>
+<Step number="5" title="Have a script score it first">
+Write a simple hand-coded policy that does the job, and one that does something silly. Check that the good one scores higher. A reward that cannot tell them apart will not teach the difference.
+</Step>
+<Step number="6" title="Watch the agent, not just the number">
+Record episodes throughout training and look at them. A rising reward tells you it is being earned. It does not tell you how.
+</Step>
+</Steps>
+
+<ChapterSummary>
+- RL agents optimise the reward you wrote, not the goal you meant. Specification gaming is the normal result of a strong optimiser and an imperfect reward.
+- Common patterns: rewarding actions instead of outcomes, rewarding sensors the agent controls, farmable bonuses and unpriced side effects.
+- Sparse rewards are honest but hard to learn from. Dense rewards are easy to learn from but full of loopholes.
+- Potential-based shaping, γ · Φ(s′) − Φ(s), adds guidance without changing the optimal policy, because its discounted total depends only on where you start and end.
+- Treat the reward as a product specification. Test it with scripted policies before training, and watch recorded episodes during training.
+</ChapterSummary>
+
+<Checkpoint>
+1. A delivery robot is rewarded "+1 for each parcel scanned at the door". Describe one way it could game this, and a better reward.
+2. Explain in your own words why a potential-based bonus cannot be farmed by going round in a loop.
+3. Your agent's reward has been climbing for two days. What is the one thing you should do before telling anyone it works?
+</Checkpoint>

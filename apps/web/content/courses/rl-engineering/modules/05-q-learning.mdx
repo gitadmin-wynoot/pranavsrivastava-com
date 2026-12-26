@@ -1,0 +1,211 @@
+---
+title: "Q-learning: Learning without a Map"
+summary: "Take the floor plan away and Moss has to learn from experience alone. This module builds temporal-difference learning from the Bellman equation, walks through one Q-learning update by hand, trains a real agent in the browser, and explains why learning behaviour and learned behaviour are not the same thing."
+module: 5
+time: 18
+level: "Intermediate"
+status: "published"
+updatedAt: "2026-12-26"
+---
+
+<ChapterHeader number="5" title="Q-learning: Learning without a Map" time="18" />
+
+<LearningObjectives>
+- Explain what "model-free" means, and why it matters for real problems
+- Derive the Q-learning update from the Bellman equation, and compute one update by hand
+- Train a Q-learning agent and read its learning curve, Q-values and greedy route
+- Explain the difference between on-policy and off-policy learning using the oil-spill route
+- Implement tabular Q-learning in plain Python
+</LearningObjectives>
+
+<Callout type="info">
+**Where you are.** [Module 4](/courses/rl-engineering/04-planning-with-a-map) worked out the best route by applying the Bellman equation with a complete map of the rules. This module keeps the Bellman equation and throws away the map. What is left is the first real learning algorithm in the course, and the direct ancestor of DQN in [Module 6](/courses/rl-engineering/06-when-the-table-breaks).
+</Callout>
+
+The floor plan was a luxury. In a new warehouse, nobody knows exactly how slippery the floor is, where a pallet has been left, or what the oil does to the wheels. Moss has to work it out by driving around.
+
+So what can it keep from Module 4? Not the transition probabilities, because it does not have them. But it can keep the idea: the value of where I am should equal the reward I just got plus the discounted value of where I landed. Moss cannot compute the average over every possible outcome, but every single step gives it one sample of that average. That turns out to be enough.
+
+## Model-free learning
+
+A <KeyTerm definition="A description of how the environment responds: the transition probabilities and rewards. 'Model-based' methods use or learn one; 'model-free' methods learn values or policies directly from experience.">model</KeyTerm> in RL means the rules of the environment: what happens when you take an action. Value iteration is model-based: it needs the rules. Q-learning is <KeyTerm definition="Learning values or behaviour directly from experienced transitions, without knowing or learning the environment's transition probabilities.">model-free</KeyTerm>: it never needs them. It learns Q(s, a) straight from transitions: "I was here, I did this, I got that reward, I landed there."
+
+This is what made RL useful outside textbooks. For most interesting problems, writing down the transition probabilities is impossible, but letting an agent try things, in a simulator or for real, is possible.
+
+## From Bellman to an update
+
+Recall the Bellman equation for action values. The value of doing a in s is the reward plus γ times the value of the best action in the next state, on average:
+
+```
+Q(s, a) = average of [ r + γ · max over a′ of Q(s′, a′) ]
+```
+
+Moss does not know the average. But it has just taken action a in state s and seen one real outcome: reward r, next state s′. So it can compute one sample of the right-hand side, called the <KeyTerm definition="The value the current estimate should move towards: r + γ · max Q(s′, ·), or just r if the episode ended.">TD target</KeyTerm>:
+
+```
+target = r + γ · max over a′ of Q(s′, a′)        (just r if s′ ended the episode)
+```
+
+If the current guess Q(s, a) were perfect, it would match the target on average. The difference between them is the <KeyTerm definition="Temporal-difference error: target − current estimate. How surprised the agent is by what just happened.">TD error</KeyTerm>, the surprise. Q-learning nudges the guess towards the target by a fraction α of the surprise:
+
+```
+Q(s, a) ← Q(s, a) + α · (target − Q(s, a))
+```
+
+You have seen this shape before. It is the incremental average from Module 2, estimate plus step size times surprise, with a fixed <KeyTerm definition="α (alpha): how far each update moves the estimate towards the target. Between 0 and 1.">learning rate</KeyTerm> α in place of 1 / n. What is new is the target. In the bandit, the target was a real reward. Here, it is a real reward plus a guess about the future. Learning a guess from a guess is called <KeyTerm definition="Updating an estimate using another estimate, here max Q(s′, ·), rather than waiting for the full real return.">bootstrapping</KeyTerm>, and it is why this family is called <KeyTerm definition="Temporal-difference learning: learn from the difference between estimates at successive steps, one step at a time.">temporal-difference (TD) learning</KeyTerm>.
+
+## One update, by hand
+
+Moss is on some square, has a current guess Q(s, a) = 2 for moving right, moves right, pays -1 and lands on a square whose best action it currently values at 6. With α = 0.5 and γ = 0.9:
+
+- target = -1 + 0.9 × 6 = 4.4
+- TD error = 4.4 − 2 = 2.4
+- new Q = 2 + 0.5 × 2.4 = 3.2
+
+The move turned out better than Moss expected, so its guess went up, halfway towards the target. Change the numbers below and follow the arithmetic. In particular, tick "end of the episode" and see the future term disappear.
+
+<TdCalculator />
+
+Notice how credit moves. The first time Moss reaches the charger, only the last move's Q-value learns about the +10. The next time Moss passes through the square before it, that square's target includes the improved value of the last square, so it learns too. Over episodes, the news of the charger travels backwards along the route one square at a time. That is credit assignment from Module 3, done by bootstrapping.
+
+## Watch it learn
+
+This is a real Q-learning agent. It starts with every Q-value at zero and no knowledge of the grid. Each episode it explores with ε-greedy (Module 2), updates Q after every step, and stops at the charger, the oil, or 50 moves.
+
+<QLearningLab />
+
+Try these, one at a time:
+
+1. **Train 1 episode, ten times.** The arrows near the start appear first, since that is where Moss spends its time. The return is terrible. Moss is mostly bumping into walls.
+2. **Train 100.** Around episode 30, the route from the start reaches the charger for the first time. The curve climbs.
+3. **Look at the curve after 100 more.** The greedy route is the 7-move route, the best possible. But the average return wobbles below +4. Every so often, a random exploratory move, one in ten, tips Moss off row 3 into the oil.
+4. **Reset, set ε to 0, and train 100.** Surprisingly, it still finds the route. Every move costs -1, so any action Moss has tried ends up with a negative Q, while untried actions still sit at 0 and look better. Starting all values at zero made the agent curious for free. This trick is called optimistic initialisation, and it only works because the step cost makes real values negative. Do not rely on it in general.
+5. **Reset, set the skid chance to 20%, and train a few hundred episodes.** The route moves up, away from the oil, just as value iteration did in Module 4. This time nobody gave Moss the skid probabilities. It learned them, implicitly, from being thrown into the oil.
+
+## Learning behaviour and learned behaviour
+
+Step 3 is worth slowing down for. Q-learning's target uses `max Q(s′, ·)`, the value of the best next action, even when Moss is about to take a random one. So it learns the values of the greedy policy, the one that never explores. That is called <KeyTerm definition="Learning the value of one policy (here the greedy one) while behaving with a different one (here ε-greedy).">off-policy</KeyTerm> learning: the policy being learned about differs from the policy generating the data.
+
+The greedy policy really is best: it never takes random steps, so hugging the oil is safe for it. But Moss, while learning, does take random steps. So the route Q-learning prefers is the riskiest one to explore on.
+
+A close relative, <KeyTerm definition="State–Action–Reward–State–Action. Like Q-learning, but the target uses the action the agent actually takes next, so it learns the value of its own exploring behaviour (on-policy).">SARSA</KeyTerm>, uses the action Moss actually takes next instead of the max. It is <KeyTerm definition="Learning the value of the same policy that generates the data, exploration included.">on-policy</KeyTerm>: it learns the value of its own exploring behaviour, so it learns that row 3 is dangerous for an agent that sometimes stumbles. We checked this on our grid: with ε = 0.2, SARSA settled on the safer route through row 2 in 9 of 10 seeds, and Q-learning in none. At ε = 0.1 the extra risk is small enough that both mostly keep row 3. Sutton and Barto's "cliff walking" example, which this grid is modelled on, shows the same difference on a longer cliff.
+
+| | Q-learning | SARSA |
+|---|---|---|
+| Target uses | The best next action | The next action actually taken |
+| Learns the value of | The greedy policy | The policy it is following, exploration included |
+| On the oil grid, ε = 0.2 | Learns the short route along the oil | Learns the safer route through row 2 |
+| Can learn from | Any data, including old or someone else's | Its own current behaviour |
+
+The engineering lesson: **the reward you see during training is not the reward of the policy you will deploy**. Always evaluate the final policy separately, with exploration turned off.
+
+## Q-learning in Python
+
+Here is the whole algorithm, no libraries. It trains for 500 episodes, then evaluates the greedy policy with exploration off.
+
+<CodeFile filename="q_learning.py">
+
+```python
+import random
+
+ROWS, COLS = 5, 6
+START, CHARGER = (4, 0), (4, 5)
+SPILLS = {(4, 1), (4, 2), (4, 3), (4, 4)}
+SHELVES = {(1, 1), (1, 4)}
+MOVES = [(-1, 0), (0, 1), (1, 0), (0, -1)]  # up, right, down, left
+ARROWS = "↑→↓←"
+
+
+def step(state, a, skid, rng):
+    if rng.random() < skid:
+        a = (a + rng.choice([1, 3])) % 4  # skid to one side
+    r, c = state[0] + MOVES[a][0], state[1] + MOVES[a][1]
+    if 0 <= r < ROWS and 0 <= c < COLS and (r, c) not in SHELVES:
+        state = (r, c)
+    if state == CHARGER:
+        return state, 10, True
+    if state in SPILLS:
+        return state, -10, True
+    return state, -1, False
+
+
+def best_action(Q, state, rng):
+    values = Q[state]
+    top = max(values)
+    return rng.choice([a for a in range(4) if values[a] == top])  # break ties at random
+
+
+def train(episodes=500, alpha=0.5, gamma=0.95, epsilon=0.1, skid=0.0, max_steps=50, seed=0):
+    rng = random.Random(seed)
+    Q = {(r, c): [0.0] * 4 for r in range(ROWS) for c in range(COLS)}
+    returns = []
+    for _ in range(episodes):
+        state, total = START, 0
+        for _ in range(max_steps):
+            a = rng.randrange(4) if rng.random() < epsilon else best_action(Q, state, rng)
+            nxt, reward, done = step(state, a, skid, rng)
+            target = reward if done else reward + gamma * max(Q[nxt])
+            Q[state][a] += alpha * (target - Q[state][a])
+            state, total = nxt, total + reward
+            if done:
+                break
+        returns.append(total)
+    return Q, returns
+
+
+def evaluate(Q, skid=0.0, episodes=200, seed=1):
+    rng = random.Random(seed)
+    totals = []
+    for _ in range(episodes):
+        state, total = START, 0
+        for _ in range(50):
+            state, reward, done = step(state, best_action(Q, state, rng), skid, rng)
+            total += reward
+            if done:
+                break
+        totals.append(total)
+    return sum(totals) / len(totals)
+
+
+Q, returns = train()
+print(f"average return while training, last 100 episodes: {sum(returns[-100:]) / 100:.2f}")
+print(f"average return of the greedy policy, exploration off: {evaluate(Q):.2f}")
+for r in range(ROWS):
+    print(" ".join(
+        "#" if (r, c) in SHELVES else "~" if (r, c) in SPILLS else "C" if (r, c) == CHARGER
+        else ARROWS[max(range(4), key=lambda a: Q[(r, c)][a])]
+        for c in range(COLS)
+    ))
+```
+
+</CodeFile>
+
+The two printed numbers make the point of the last section. Training return is dragged down by exploration. The greedy policy, evaluated with exploration off, scores the best possible +4.
+
+## Hyperparameters, in plain words
+
+| Setting | What it does | Too small | Too large |
+|---|---|---|---|
+| α, learning rate | How far each update moves Q | Learns very slowly | Estimates jump around, especially with skids |
+| ε, exploration | How often to act at random | Can miss better routes | Wastes episodes; training return stays low |
+| γ, discount | How far ahead to care | Short-sighted; cannot see a distant charger | Slower, noisier learning |
+
+A common practice is to start with a large ε and decay it over training: explore a lot when you know nothing, less as you learn. With a skidding floor, a smaller α helps, because each single outcome is a noisy sample of the average.
+
+<Callout type="note">
+Under some conditions, tabular Q-learning is proven to converge to the optimal values: every state–action pair keeps being tried, and the learning rate shrinks at the right pace (Watkins and Dayan, 1992). Those conditions are the first thing to break when the table is replaced by a neural network, which is the next module's story.
+</Callout>
+
+<ChapterSummary>
+- Model-free methods learn from experienced transitions and never need the environment's rules.
+- Q-learning turns the Bellman equation into an update: move Q(s, a) towards r + γ · max Q(s′, ·) by a fraction α of the TD error. At the end of an episode the target is just r.
+- Learning a guess from a guess is called bootstrapping. It passes credit backwards along a route one step at a time.
+- Q-learning is off-policy: it learns the value of the greedy policy while exploring. SARSA is on-policy and learns the value of its exploring behaviour. On the oil grid this changes which route each one prefers.
+- Training return is not deployed performance. Evaluate the final policy separately, with exploration off.
+</ChapterSummary>
+
+<Checkpoint>
+1. Q(s, a) = 5, Moss gets r = -1 and lands where max Q = 4. With α = 0.1 and γ = 0.9, compute the target, the TD error and the new Q.
+2. After 200 episodes, the greedy route is the best possible one, but the average training return is below +4. Give the reason, and say how you would measure the policy's true performance.
+3. You are training a real robot that must never drive into the oil, even while learning. Would you prefer Q-learning or SARSA? Explain using the on-policy and off-policy distinction.
+</Checkpoint>
