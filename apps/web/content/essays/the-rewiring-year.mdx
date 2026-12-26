@@ -1,0 +1,213 @@
+---
+title: "The Rewiring Year"
+slug: "the-rewiring-year"
+dek: "Around 1900 American factories had electricity and almost nothing to show for it. The payoff came twenty years later, when someone redesigned the factory floor. I think 2027 is the year we start redesigning ours. Here is the evidence for that view, where the opportunities are, how the US, China, Europe and India are betting differently on it, what history says about the people caught in the middle, and the ten bets I am willing to be scored on."
+summary: "Notes from the Winter, part six: an evidence-first, optimistic look at AI in 2027. Adoption has been faster than for the PC or the internet; the payoff, as with electricity and computing, arrives only when work is reorganised. The essay maps where AI is moving fastest (where answers can be checked cheaply: maths, code, weather, proteins, driving), walks through real case studies, compares the very different bets of the US, China, Europe, India and the Gulf through Jeffrey Ding's diffusion thesis, reads the history of telephone operators and railway manias for how people and capital came through earlier shifts, and is honest about the cautions: entry-level jobs, the capex bet, energy, and the gap between performance and learning. Ends with ten scored bets for December 2027."
+category: "AI & Society"
+series: "Notes from the Winter"
+seriesPart: 6
+published: true
+publishedAt: "2026-12-27"
+---
+
+In 1900, if you walked into an American factory, you would very likely find electricity. You would also find, at the centre of the building, one enormous electric motor turning one enormous line shaft, which drove belts, which drove every machine on the floor. The owners had taken out the steam engine and put a motor in its place. Everything else stayed the same: the multi-storey building, the machines crowded close to the shaft, the work organised around where the power came in.
+
+Productivity barely moved. That went on for about twenty years.
+
+The economic historian Paul David told this story in 1990, in a paper called "The Dynamo and the Computer", and it has become one of the most quoted papers in economics for good reason. The payoff from electricity did not come from the motor. It came when a new generation of engineers realised that a motor could be small, and that you could put one in every machine. Then you could build a single-storey factory, lay the machines out in the order the work flowed, let in daylight, and stop a whole plant when one belt snapped. By 1919 about half the power in US factories was electric, and in the 1920s manufacturing productivity took off. The technology had been ready for decades. The *organisation* took a generation to catch up.
+
+I keep returning to that factory because I think it describes the end of 2026 better than anything written this year. We have the motor. Most of us have bolted it to the old line shaft. And the interesting thing about 2027, the reason I am more optimistic than the mood around me, is that the evidence says the rewiring has started.
+
+This is part six of [Notes from the Winter](/essays/the-good-winter). In [More Light](/essays/more-light) I made the long-run case for cheap intelligence through the Jevons paradox; in [The Last Invention](/essays/the-last-invention) I looked at the far end of the road. This one is closer to home: one year, what the evidence actually supports, where the opportunities are, and what could go wrong. Lots of people are guessing about 2027. I would rather count.
+
+## First, the speed is real
+
+Let me start with the one thing that is no longer a matter of opinion. People have taken up generative AI faster than any computing technology before it.
+
+In 2024 three economists, Alexander Bick, Adam Blandin and David Deming, ran a nationally representative survey of American adults and compared the results with the earliest equivalent data for the personal computer and the internet. Two years after ChatGPT, 39.4% of US adults had used generative AI. Two years after the internet opened to the public, the figure was about 20%. Three years after the IBM PC, it was also about 20%.
+
+<AdoptionPace />
+
+Click the "at work" tab, though, because that is where the story gets interesting. At work the gap almost disappears: 28% for generative AI after two years, against 25% for the PC after three. Trying a tool on your phone is quick. Changing how a hospital, a bank or a council works is slow, for the same reasons it was slow in 1905. You have to retrain people, rewrite processes, rebuild trust, and very often wait for the people who designed the old process to retire.
+
+The tools themselves have become absurdly cheap. Stanford's AI Index measured the price of running a model as good as the original GPT-3.5 falling from $20 per million tokens in November 2022 to $0.07 in October 2024, about 280 times cheaper in two years. Nothing I have worked with in twenty years of building systems has fallen in price that fast. Not storage, not bandwidth, not compute.
+
+So we are in a familiar place. The invention is fast, the price is collapsing, almost everyone has tried it, and the productivity statistics are still mostly quiet. Robert Solow said it about computers in 1987: "You can see the computer age everywhere but in the productivity statistics." Eight years later US productivity growth roughly doubled for a decade. The payoff was not cancelled. It was waiting for the rewiring.
+
+<RewiringCurve />
+
+Economists now have a name for this shape: Erik Brynjolfsson, Daniel Rock and Chad Syverson call it the productivity J-curve. When a general-purpose technology arrives, firms pour money and attention into things the statistics do not capture well: training, new processes, data, reorganisation. Measured productivity can actually *dip* while they do it. Then the investment starts paying back, and the curve turns up.
+
+Where are we on it? Honestly, early. The Federal Reserve's reading in 2026 was that AI's effect on aggregate productivity "appears small so far". A Richmond Fed survey of firms found they attributed about 0.6% productivity growth to AI in 2025 and expected about 1.8% in 2026, though those figures are self-reported. Anthropic's Economic Index, published this month, estimates a contribution of 0.3 to 1 percentage point a year since 2025, with the caveat that the method is correlational. None of these is a boom. All of them point the same way.
+
+My view, and it is a view rather than a measurement: on the electricity clock we are somewhere around 1910. The difference is that this clock runs much faster.
+
+## The one idea that explains 2026: the checkable frontier
+
+If you try to make sense of where AI made real progress this year, a pattern jumps out. It did not advance evenly. It raced ahead wherever an answer can be *checked* cheaply, and it crawled wherever checking is slow, expensive or a matter of taste.
+
+This is not mysterious. The way modern models get better at a task (I spent a whole course on this, [Reinforcement Learning Engineering](/courses/rl-engineering)) is by trying, being scored, and adjusting. If a computer can do the scoring, you can run that loop millions of times. A proof either checks or it doesn't. Code either passes the tests or it doesn't. A weather forecast is checked against tomorrow's weather. A protein structure is checked against the lab. But nobody can automatically score whether your strategy memo is wise.
+
+I call this the checkable frontier, and I think it is the single most useful idea for predicting 2027. Click around the map below; every point has evidence, a likely next step, and a caution.
+
+<CheckableFrontier />
+
+Here are the stories behind the dots, because some of them deserve more than a tooltip.
+
+### Mathematics had its year
+
+*Science* named its 2026 Breakthrough of the Year a week ago, and for the first time it was not a molecule, a telescope or a vaccine. It was "AI transforms math".
+
+The moment I remember best came in May, when a model from OpenAI produced a counterexample to Paul Erdős's unit-distance conjecture, a problem from 1946 that generations of mathematicians had worked on. It was not a fuzzy claim. Timothy Gowers, a Fields medallist, checked it with colleagues and said he would have recommended it to the *Annals of Mathematics*, the field's most selective journal, without hesitation. Within weeks, human mathematicians had taken the machine's construction and improved it. That last detail is the one I want you to keep. The machine did not end the conversation; it started a better one.
+
+DeepMind's system, meanwhile, settled 9 of 353 open Erdős problems with proofs written in Lean, a language in which a computer checks every step. Then came the claim, in November, of an AI proof of the Riemann hypothesis, the most famous open problem in mathematics. It is machine-checked. It is not yet understood by any human being, and *Science* itself is careful to say it is unclear how many of 2026's results will stand.
+
+That is the future in miniature: proof is becoming cheap, and *understanding* is becoming the scarce thing. Expect 2027 to be the year mathematicians spend digesting, simplifying and refereeing, and arguing about what it means to know something you did not prove yourself.
+
+### Weather forecasting quietly changed hands
+
+This one barely made the news, which tells you something. The European Centre for Medium-Range Weather Forecasts, probably the best forecaster on Earth, has run an AI model operationally since February 2025 and an AI ensemble since July 2025. The US National Oceanic and Atmospheric Administration followed in January 2026. These models run on a fraction of the computing power of traditional physics simulations, which matters enormously for countries that could never afford a supercomputer of their own.
+
+The caution is precise and important. A study of 178 tropical cyclones found that AI ensembles beat the physics-based one on *track*, where the storm goes, but underestimate *intensity*, how strong it gets. Intensity is the number that decides who evacuates. This is the checkable frontier again: track errors show up quickly in the training data; rare extreme intensities hardly appear at all.
+
+### Robotaxis became boring, which is the highest compliment
+
+In May 2024 Waymo was giving about 50,000 paid rides a week. By March 2026 it was 500,000, across ten US cities. When something goes ten times bigger in under two years and people stop talking about it, it is becoming infrastructure.
+
+The safety data is what persuades me. In its December update, across 339 million driverless miles, Waymo reported 4 crashes causing serious injury or worse, where its comparison suggests human drivers would have had about 76. That is Waymo's own analysis, so look for independent checks: the insurer Swiss Re found 95% fewer bodily-injury claims, and the Insurance Institute for Highway Safety found 68% fewer police-reportable crashes. Different methods, same direction. About 40,000 Americans die on the roads every year. If even part of that gap holds at scale, this will be one of the quietest life-saving technologies of the decade.
+
+### Medicine: big wins, honest asterisks
+
+Healthcare is where I want to be most careful, because it is where hype does the most damage.
+
+Here is a solid result. Sweden's MASAI trial, with more than 80,000 women, found that AI-supported mammography screening detected 29% more cancers while cutting radiologists' reading work by 44%. That is a large randomised trial with a clear outcome. The asterisk: finding more cancers is not yet the same as saving more lives. The follow-up on cancers that appear *between* screenings will settle that.
+
+Here is a promising one. Insilico Medicine's rentosertib, a drug for a lung-scarring disease called idiopathic pulmonary fibrosis, was found by AI (both the biological target and the molecule) and published encouraging Phase IIa results in *Nature Medicine* in 2025. In September 2026 the first patient was dosed in its Phase III trial: 320 patients, 52 weeks. It is not approved, and the results are unlikely before 2028. Drug discovery sits low on the checkable frontier because the only real check is a multi-year human trial. AI can make the start of the pipeline faster. It cannot make biology hurry.
+
+And here is a humbling one. AI "scribes" that listen to a consultation and write the notes spread through hospitals in 2025 and 2026 faster than almost any clinical technology I know of. A randomised trial published in May 2026 with 160 clinicians found burnout went down. But the hours doctors spent on paperwork at home in the evening, the thing everyone said the tools would fix, did not change. The tool worked; the *system* around it absorbed the time saved. That is the electricity story in a single sentence, and it is the strongest reason I believe 2027's gains will come from redesigning workflows rather than adding tools.
+
+### Software is where agents grew up
+
+The research group METR measures something I find more useful than any benchmark: how long a task (measured by how long it takes a skilled human) an AI agent can finish successfully half the time. That "time horizon" has doubled roughly every four months over the past two years. In 2024 it was minutes. By late 2026 the best systems were handling tasks that take a person days.
+
+If you extend that line naively, you reach week-long tasks during 2027. I want to be clear that this is an extrapolation, not a measurement, and trend lines are where good forecasts go to die. But even half that pace changes what a small team can build.
+
+Then there is the result I quote to every engineering team I talk to. In 2025 METR ran a randomised trial with experienced open-source developers working on their own codebases. With AI tools they were 19% *slower*, and they believed they had been faster. I do not read that as "AI does not help". I read it as: the gains are real on tasks the tool is good at, the losses are real on tasks it is not, and our own sense of which is which is unreliable. The BCG "jagged frontier" study found the same shape with consultants: about 40% better quality on tasks inside the AI's abilities, 19 percentage points *less* accurate outside them.
+
+That is the most important skill for 2027, and nobody teaches it: knowing which side of the frontier a task is on.
+
+## Where the opportunity is in 2027
+
+If I had to point a young builder, or a small company, or a curious career-changer at the biggest openings next year, I would pick these. They are opinions, but each rests on the evidence above.
+
+**Verification is the new bottleneck, so build verification.** If machines can produce proofs, code, forecasts and drafts at almost no cost, then the expensive thing is checking them. Tests, evaluations, audit trails, formal proofs, provenance, red-teaming. This is unglamorous work, and in my experience unglamorous work is where durable businesses come from. Every hour spent making outputs *checkable* moves a field up the frontier.
+
+**Rewire one workflow end to end, rather than adding AI to twenty.** The scribe trial is the lesson. A tool dropped into an unchanged process gives back its gains to the process. The firms that win in 2027 will pick one job (claims handling, onboarding, a support queue, a month-end close) and redesign it around what agents can now do, the way the 1920s engineers redesigned the factory floor around the small motor.
+
+**Serve the people the last wave skipped.** This is the opportunity I care most about, and I wrote about why in [Who is AI for?](/essays/who-is-ai-for). A plumber, a dentist's receptionist, a family shop: these businesses never got an IT department, a data team or a consultant. Now a capable assistant costs less than a mobile phone contract. That is the market I am building [Wynoot](https://wynoot.com) for, so treat this as the bias of someone with skin in the game. But the economics are plain: when the price of expertise collapses, the biggest growth is among the people who could never afford it.
+
+**Education, built by teachers.** The tutoring evidence is the most hopeful and the most mixed of anything I read this year. In Nigeria, a six-week after-school programme using a general AI model raised English scores by about 0.3 standard deviations, which the researchers put at well over a year of typical learning, at very low cost. A trial across 19 universities and 7,200 students using tutors *designed by instructors* found about 0.26 standard deviations at class level. But a two-year study of Khanmigo in US schools found 0.06 to 0.08 standard deviations a year, and a German trial found students did better on exercises with an AI tutor yet learned no more on a test without it. The pattern is clear enough to act on: design beats access. A tutor that makes students think works. A chatbot that thinks for them does not.
+
+**Science that runs overnight.** Weather, materials, proteins and mathematics all moved this year because AI made experiments cheap to run or results cheap to check. Labs that connect models to automated experiments, and fields that turn their questions into checkable ones, will move fastest. If I were a student choosing a field in 2027, I would look hard at any science where the bottleneck is "we cannot try enough ideas".
+
+**Energy and the grid.** This sounds like a caution, and it is one, but it is also an enormous opportunity. The International Energy Agency estimates data centres used about 485 terawatt-hours in 2025 and could need around 950 to 1,000 by 2030, roughly 3% of the world's electricity. Microsoft has signed to restart the Three Mile Island nuclear plant, now called Crane, around 2027 to 2028. Grid connections, storage, efficient chips and cooling are suddenly where capital is flowing. Whatever happens to AI, a stronger grid outlives the hype.
+
+**The futuristic edge, labelled as such.** Brain-computer interfaces were runners-up to *Science*'s breakthrough of the year: in 2026 people with paralysis typed at up to 80% of able-bodied speed through implanted devices, and a "double neural bypass" restored some movement and touch. Humanoid robots shipped in the tens of thousands, mostly to research labs and schools. I find both thrilling. I would not bet a career on either becoming mainstream in 2027. I would bet on them being much closer by 2030 than people expect.
+
+## The global map: same motor, different factories
+
+So far I have written as if "we" were one economy. We are not, and the most interesting thing about AI going into 2027 may be how differently the big blocs are betting on it. Click through them; the numbers come first, my read comes last.
+
+<FourBets />
+
+Here is the insight that changed how I read this map, and it comes from history rather than technology. The political scientist Jeffrey Ding, in *Technology and the Rise of Great Powers* (2024), looked at how earlier industrial leaders actually pulled ahead. His answer is not the one most people expect. Britain in the first industrial revolution, and America in the second, did not win mainly by inventing the key technologies first. They won by *diffusing* them: training enough ordinary engineers and mechanics, and building enough institutions, to put the new technology into thousands of ordinary firms. Germany produced much of the chemistry and electrical science of the late nineteenth century. The United States put electricity into its factories.
+
+That is the factory story from the start of this essay, scaled up to whole nations. And it makes the map above read rather differently from the usual "AI race" headlines.
+
+**America is winning the race it is running, which is the frontier.** In 2025 it attracted $285.9 billion of private AI investment, about 23 times China's figure by the Stanford AI Index count, and it still builds the best models. But the lead is now thin: by March 2026 the top American model was ahead of the top Chinese one by 2.7% on the most-watched public leaderboard, down from a gap of 17 to 30 percentage points in 2023. Inside the US, the rules are in flux: a December 2025 executive order set out to challenge state AI laws, but no federal law has replaced them, so builders face fifty possible rulebooks and a fair amount of litigation.
+
+**China is running a different race, and it is the one Ding's history favours.** Its State Council's "AI+" plan, published in August 2025, set a target that intelligent devices and AI agents reach more than 70% penetration across the economy *by 2027*: in industry, consumption, public services and government. Whether that is met in substance or on paper is one of the things I most want to see next year. Meanwhile something happened that I doubt anyone in Washington planned. Chip export controls meant to slow China pushed its labs to become very good at efficiency, and to release their models openly. By the year to February 2026, Chinese open-weight models accounted for about 41% of downloads on Hugging Face, the main global hub, ahead of American ones. A startup in Lagos, Jakarta or Pune that wants a free model to build on today very often picks a Chinese one. That is diffusion, and the restrictions helped it along.
+
+**Europe is betting on trust, and 2027 is its exam.** The AI Act is the world's first comprehensive AI law, and the "Brussels effect" that turned GDPR into a global standard could do the same here. But Europe blinked: its high-risk obligations now start on 2 December 2027, not 2026. I live in the Netherlands, and my honest view is that the delay was sensible and the diagnosis is wrong. Europe's problem was never too few rules; it is too little compute and too little risk capital. The InvestAI plan aims to mobilise €200 billion, including €20 billion for AI "gigafactories", but at the end of 2026 those gigafactories were still in the tender stage. Rules for a market you do not build are a weaker export than rules for one you do.
+
+**India is betting on reach, and it has done this before.** Ten years ago UPI, a public payments rail that any bank or app could build on, took India from cash to the world's largest real-time payments system. India's AI strategy is the same idea: subsidised shared compute (about 38,000 GPUs offered at around ₹65 an hour through the IndiaAI Mission), public datasets and language tools through Bhashini, voluntary guidelines instead of a heavy law, and AI designed to run on the digital public infrastructure that already reaches a billion people. In February 2026 New Delhi hosted the first global AI summit in the Global South, and around ninety countries and organisations signed its declaration. I am biased here, by origin and by conviction. But if the question is "who is AI for?", India's answer, *everybody, cheaply, in their own language*, is the one I find most worth backing.
+
+**And the Gulf is turning energy into intelligence.** The UAE's Stargate campus is planned at five gigawatts, with its first 200 megawatts due in 2026. Data centres are following cheap power the way aluminium smelters once did, which means energy policy has quietly become AI policy.
+
+What does this mean for 2027? Three things, I think. First, the "who has the best model" race matters less each year than the "who uses AI best" race, and those may have different winners. Second, open models have become geopolitics: whichever country's models the world builds on gains a quiet influence over defaults, values and standards, which is why I would like to see far more serious open models from Europe and India. Third, for a small company or a developer anywhere, this competition is excellent news. Five blocs competing to make AI cheap, available and trusted is the best possible deal for everyone who is not a superpower.
+
+## Bubbles that leave the world better
+
+Now the money, because nobody writing honestly about 2027 can skip it.
+
+The big technology companies spent somewhere around $800 billion on AI infrastructure in 2026, depending on whose count you use. For 2027, forecasts from Goldman Sachs, S&P and UBS run from about $1.2 trillion to $1.45 trillion. David Cahn at Sequoia has asked the obvious question for two years: where will the revenue come from to pay for all this? He put the gap at hundreds of billions of dollars.
+
+That is a real question, and I do not know the answer. But history has a pattern here that I find genuinely reassuring, even though it is not comfortable.
+
+In the 1840s Britain went mad for railways. Parliament authorised thousands of miles of track; shares soared and then crashed in 1847, ruining many investors. And the track stayed. Britain came out of the mania with the railway network that carried its economy for the next century. In the late 1990s, telecom companies laid so much fibre-optic cable that after the dot-com crash, when the Nasdaq fell 78%, most of it sat unused, "dark fibre". That dark fibre became the cheap bandwidth that made YouTube, cloud computing and video calls possible a few years later.
+
+Carlota Perez, whose work I leaned on in [More Light](/essays/more-light), describes this as the installation phase of a technological revolution: financial excess builds infrastructure faster than sober investment ever would, then the crash, then the long golden age when the infrastructure is cheap and society works out how to use it.
+
+So here is my honest position. Some of today's AI spending will be lost. Some companies that look unbeatable will not exist in 2030. But the data centres, the power stations, the grid upgrades, the trained people and the open models will remain, and they will be cheaper for whoever comes next. If there is a correction in 2027, I would expect it to hurt investors more than it hurts the long-run usefulness of the technology. That is cold comfort to anyone holding the shares, and I do not pretend otherwise.
+
+One more number worth watching. Revenue at the largest AI labs grew startlingly in 2026: Anthropic's run rate was reported at around $65 billion in July, and OpenAI's revenue at around $50 billion. These are not directly comparable, and run rates are not profits. But it is the first time the revenue side of the bubble argument has moved this fast. Whether revenue grows faster than spending in 2027 is, I think, the single most important economic question of the year.
+
+## The people in the middle
+
+Everything above is about the average. Averages are where people hide the cost.
+
+The most careful evidence on AI and jobs comes from Erik Brynjolfsson and colleagues at Stanford, using payroll data covering millions of workers. Their August 2026 update found that employment of 22- to 25-year-olds in the most AI-exposed jobs, software developers and customer service agents for example, was about 19% below what you would otherwise expect, up from 15% a year earlier. Experienced workers in the same jobs were fine. A Dallas Fed analysis in January reached a similar shape: small effects overall, driven by fewer young people being *hired* rather than existing workers being fired. There are other explanations in play, such as the end of the post-pandemic hiring boom, and the researchers say so. But I find the pattern too consistent to wave away.
+
+So history's question is: what happens to the people at the front door when a technology closes it?
+
+The best answer I know comes from the telephone exchange. In the 1920s and 1930s AT&T replaced human switchboard operators, one of the largest jobs open to young American women, with mechanical switching, city by city. The economists James Feigenbaum and Daniel Gross traced what happened, in a paper published in 2024. The operators who lost their jobs were hurt. Many ended up in lower-paid work or left the workforce, and that loss was real and lasting. But the *next* generation of young women in those cities was not worse off overall. They moved into typing, secretarial and other office work that was expanding at the same time, and some into lower-paid service jobs.
+
+Two lessons, and I think both matter for 2027. First, the incumbents bear the cost, and "the economy adjusted" is no comfort to them. Second, the young adapt, *if new doors are opening*. That is the part we control. David Autor and colleagues found that about 60% of the jobs Americans did in 2018 were in occupations that did not exist in 1940. The new doors appeared last time. They do not appear by magic; they appear where cheap tools meet unmet demand, which is the whole argument of [More Light](/essays/more-light).
+
+What worries me specifically is the apprenticeship problem. Junior roles are not only jobs; they are how people become senior. If firms stop hiring juniors because an agent does junior work, where do the seniors of 2035 come from? The companies I respect most are already redesigning entry-level roles around AI rather than deleting them: fewer people doing first drafts, more people learning to check, judge and fix. If I could ask one thing of every team lead in 2027, it would be: keep hiring juniors, and teach them to supervise the machine.
+
+## The cautions, plainly
+
+I promised myself this essay would be optimistic and honest, which means being as specific about the risks as the opportunities.
+
+**Performance is not learning.** The German tutoring trial is the clearest warning of the year: students scored higher with AI and learned nothing extra. The same risk applies to every professional who lets the tool do the part of the job that used to make them better at it. I wrote about this in [What we lose if we stop struggling](/essays/what-we-lose-if-we-stop-struggling). Use AI to do more, not to stop learning.
+
+**Fluent is not correct.** Below the checkable frontier, a confident wrong answer and a confident right answer look identical. Law, medicine, finance and policy all live partly down there. The fix is not to avoid AI in those fields; it is to build the checking in.
+
+**Concentration.** A handful of companies hold most of the frontier models, the chips and the data centres. That has been true of earlier infrastructure booms too, and it took antitrust law and public investment to open them up. Open models, public computing (India's AI Mission has onboarded about 38,000 GPUs offered at subsidised rates) and portable standards are the counterweight. I want more doors, not a few very large ones.
+
+**Energy and water.** Doubling data-centre electricity demand by 2030 is manageable for a rich grid and very hard for a fragile one. Where that power comes from will decide whether AI's climate footprint is a footnote or a headline.
+
+**Rules arriving on a delay.** Europe, where I live, has softened and delayed its own AI Act. Under the 2026 "Digital Omnibus", obligations for high-risk systems now apply from 2 December 2027. I think the delay is defensible, because rules written before anyone understood the systems would have been worse. But it means 2027 is a year when a great deal of deployment happens ahead of the rules. Builders should not treat that as permission.
+
+**Our own judgement about our own speed.** The METR developers believed they were faster when they were slower. That is the caution I take most personally, because I am an enthusiastic user of these tools. Measure. Don't trust the feeling.
+
+## Ten bets, so you can hold me to them
+
+Forecasts without a way to be wrong are just mood. So here are ten specific bets for 2027, each with how confident I am and what would prove me wrong. I will come back next December and score them in public.
+
+<BetsFor2027 />
+
+## What I would actually do in 2027
+
+If you are a student: learn one field deeply enough to *check* AI's work in it. That is the skill that rises in value as generation gets cheaper.
+
+If you are early in your career: be the person who knows which side of the frontier a task sits on. Volunteer for the redesign project, not just the tool rollout.
+
+If you lead a team: pick one workflow and rebuild it, measure it honestly, and keep hiring juniors.
+
+If you run a small business: try the tools on your most boring weekly task first. Boring, repetitive and checkable is exactly where they work best today.
+
+And if you are simply curious, as I am: keep reading the evidence, not the announcements. The most interesting things this year (an Erdős problem falling, a weather centre switching models, a mammography trial) were all published in plain sight, with numbers attached.
+
+## Back to the factory floor
+
+The engineers who rewired American factories in the 1910s and 1920s were not, mostly, the people who invented the electric motor. They were people who looked at a technology that had been around for decades and asked a different question. Not "how do we power the line shaft?" but "if power can be anywhere, what should a factory look like?"
+
+That is the question for 2027. Not "where can we add AI?" but "if checking is cheap and drafting is nearly free, what should a hospital, a classroom, a law firm, a small shop look like?" The answers will take time to find, and specific people will bear the costs of the search, and we should name those costs and help carry them.
+
+But I have read enough history now to believe the pattern. The motor was not the revolution. The redesign was. And for the first time, I think we are starting the redesign.
+
+---
+
+**Sources & further reading:** Paul A. David, "The Dynamo and the Computer: An Historical Perspective on the Modern Productivity Paradox", *American Economic Review* (1990); Robert Solow, "We'd Better Watch Out", *New York Times Book Review* (1987); Erik Brynjolfsson, Daniel Rock and Chad Syverson, "The Productivity J-Curve", *AEJ: Macroeconomics* (2021). Adoption: Bick, Blandin and Deming, "The Rapid Adoption of Generative AI", NBER Working Paper 32966 (2024). Prices: Stanford HAI, *AI Index Report 2025*. Productivity: Federal Reserve Bank of Richmond firm survey (2026); Anthropic Economic Index (December 2026). Mathematics: *Science*, 2026 Breakthrough of the Year (December 2026); public statements by Timothy Gowers and coauthors on the unit-distance construction (May 2026); Google DeepMind's Lean-verified Erdős results (*Science*, 2026). Weather: ECMWF on AIFS (2025); NOAA (January 2026); the 178-cyclone evaluation of AI ensembles (arXiv, 2026). Driving: Waymo safety impact data (December 2026 update); Swiss Re and IIHS independent analyses; ride volumes as reported by TechCrunch (March 2026). Medicine: Lång et al., MASAI trial, *Lancet Digital Health* (2025); Insilico Medicine Phase IIa, *Nature Medicine* (2025) and Phase III announcement (September 2026); ambient-scribe RCT, *JAMIA* (May 2026). Software: METR time-horizon studies (2025–26) and "Measuring the Impact of Early-2025 AI on Experienced Open-Source Developer Productivity" (2025); Dell'Acqua et al., "Navigating the Jagged Technological Frontier" (HBS/BCG, 2023). Education: De Simone et al., World Bank, Nigeria trial (2025); multi-university instructor-designed AI tutoring trial (2026); Khanmigo two-year evaluation (2026); TU Munich tutoring study (2026). Investment: Goldman Sachs, UBS, S&P Global and JPMorgan capex forecasts (2026); David Cahn, "AI's $600B Question", Sequoia Capital (2024); lab revenue figures as reported by CNBC and the *Wall Street Journal* (2026); Carlota Perez, *Technological Revolutions and Financial Capital* (2002). Energy: IEA, *Energy and AI* (2025, updated 2026); Constellation Energy on the Crane Clean Energy Center. Jobs: Brynjolfsson, Chandar and Chen, "Canaries in the Coal Mine?", Stanford Digital Economy Lab (2025, updated August 2026); Federal Reserve Bank of Dallas (January 2026); James Feigenbaum and Daniel Gross, "Answering the Call of Automation", *Quarterly Journal of Economics* (2024); David Autor et al., "New Frontiers: The Origins and Content of New Work, 1940–2018", *QJE* (2024). Geopolitics and policy: Jeffrey Ding, *Technology and the Rise of Great Powers: How Diffusion Shapes Economic Competition* (Princeton, 2024); Stanford HAI, *AI Index Report 2026* (US–China performance gap and private investment); Hugging Face open-model ecosystem report (2026, via secondary reporting); China State Council, Opinions on Deepening the "AI+" Initiative (August 2025); US Executive Order 14365 (December 2025) and America's AI Action Plan (July 2025); EU Regulation 2026/1744 ("Digital Omnibus") and the InvestAI / AI Gigafactories call; IndiaAI Mission and India AI Governance Guidelines (2025, updated 2026); New Delhi Declaration, AI Impact Summit (February 2026); OpenAI and G42 on Stargate UAE. Several 2026 figures come from press reports of company data rather than peer-reviewed work, and are described that way in the text. Where this essay offers a judgement or a forecast, it says so.
