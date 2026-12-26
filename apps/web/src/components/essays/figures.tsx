@@ -38,6 +38,7 @@ import { WillowBenchmark } from "./willow-benchmark";
 import { PSHECurve } from "./pshe-curve";
 import { EigenQuestionExplainer } from "./eigen-question-explainer";
 import { EigenQuestionGallery } from "./eigen-question-gallery";
+import { AdoptionPace, RewiringCurve, CheckableFrontier, BetsFor2027, FourBets } from "./rewiring-year";
 import { SimulationPractice } from "./simulation-practice";
 
 // Editorial SVG illustrations for the essays. Hand-drawn vectors, not arrow
@@ -1183,4 +1184,9 @@ export const essayComponents = {
   EigenQuestionExplainer,
   EigenQuestionGallery,
   SimulationPractice,
+  AdoptionPace,
+  RewiringCurve,
+  CheckableFrontier,
+  BetsFor2027,
+  FourBets,
 };
